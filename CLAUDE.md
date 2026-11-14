@@ -407,6 +407,13 @@ choose.
 - **"Indoor" for a placed model comes from the walls (`openAir`), not the
   mud's INDOORS flag**, and indoor reflections lose the sky's hue — or
   metal reads blue.
+- **Rain asks both** (main.js `underSky`): the mud's `outdoor` and the
+  build's `openAir`. Mud School is out of doors by its flags and has a
+  ceiling, and it rained through it. The streaks ride the camera, so they
+  are also cut inside each ceiling's box (build.js `cover`, rain.js
+  `setCovers`), or a shop seen from the street has rain on its floor. A
+  value kept per room in world y goes up in build.js `raise`'s relief loop with
+  the room's centre, or it stays at the Shire's old ground.
 - Figures are kept out of the sun's shadow map, so their contact shadows are
   placed by hand in `actors.js` and have to be told where the sun is:
   `applyTime()` calls `actors.setSun()`. Miss that and every person in the town

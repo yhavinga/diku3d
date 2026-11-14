@@ -6,6 +6,47 @@ are promoted from, with the measurements that settled each one. Add to the
 top, date the section, keep the numbers: a finding without its measurement
 is an opinion.
 
+## 2026-11-14 — rain under a roof, and practising a spell
+
+Two reports from a player in one sitting: it rained inside rooms, and at
+level 3 with four practices `practice magic missile` said "You can't
+practice that."
+
+- **Two predicates answer "is there sky", and rain asked the wrong one.**
+  The room record's `outdoor` is the mud's flags; `openAir` is whether the
+  build put walls and a ceiling round it. Eight rooms are the first and not
+  the second (Mud School's three, which every new character starts in, both
+  Taverns of the Sun, two guard houses, An impressive house), and the
+  streaks fell through their ceilings: 1,974 pixels of rain in #3757 and
+  1,078 in #5230, 0 now. Rain, snow and the wind and rain beds ask both. The
+  54 rooms the other way round (Haon Dor's deep forest, the hood's
+  courtyards, the holy grove) stay dry, as they were.
+- **A particle volume that rides the camera falls into every room near it.**
+  The rain is a 19 m cylinder round the camera, so from a street it fell on
+  the floor of every shop seen through its doorway: 50 of the 55 walled
+  rooms with a door onto open air in the home zone, 54,208 pixels. build.js
+  records the box each ceiling keeps dry (`cover`), rain.js takes the
+  nearest 24 and discards a fragment inside one: 0 to 2 pixels left per
+  room, the control's own noise. The three left raining are the hood's
+  ruins, which have no roof. Open squares, looking up over the roofs, moved
+  0 to 7 pixels of 7,000 to 16,000.
+- **The relief lifts a room after it is built.** The Shire's houses go up
+  with the ground under them at the end of build.js `raise`, centre and all; a
+  box recorded at the ceiling stayed at the old height and the rain fell in
+  the top of Bag End (2.52 m up), the barn (3.54) and Gamgee Residence (4.0).
+  Anything kept per room in world y goes up in that loop too.
+- **A pixel diff of the rain needs the rain unmistakable.** Two composited
+  frames with the rain hidden differed by 217 to 803 pixels at a few levels
+  (grass, flames, shader time), and a count at "more than 2 levels" read
+  that as rain still falling indoors. Streaks drawn saturated red and a
+  change of more than 60 counted: control 0 or 1.
+- **Practice looked spells up in the combat skills.** interp.js searched
+  game.js `SKILLS`, the combat half of const.c's table, so every spell was
+  refused. magic.c `skill_lookup` walks the table in its order, spells
+  first; searching `SPELL_SKILLS` and then `SKILLS` gives the same answer
+  for every prefix a player can practise, and the spells no class reaches
+  by LEVEL_HERO, missing from the list, end in the same refusal either way.
+
 ## 2026-11-13 — the sky on the mud's clock
 
 The question was whether a page on a server sees the server's time and
