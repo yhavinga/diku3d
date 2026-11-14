@@ -1243,6 +1243,15 @@ async function boot() {
   // is falling in earnest about a quarter of a minute after the line says so.
   const RAIN_TAU = 5;
   let heardRain = 0;
+  /**
+   * Whether a room has sky over it: the mud says out of doors and the build
+   * left it open. Mud School's three rooms, Thalos's and the mirror city's
+   * taverns and guard houses and An impressive house are the first and not
+   * the second, built with walls and a ceiling, and it rained through it.
+   */
+  const underSky = (info) => !info || (info.outdoor && info.openAir !== false);
+  // The zone whose roofs the rain was last handed.
+  let coversOf = null;
   const wetness = {
     base: 1,      // what the hour's weather preset asks for
     value: 1,     // where the easing has got to
@@ -2573,8 +2582,12 @@ async function boot() {
         heardRain = level;
         audio.setRain(level);
       }
-      const outdoorNow = state.roomVnum !== null && (built.rooms.get(state.roomVnum)?.outdoor ?? true);
+      const outdoorNow = state.roomVnum !== null && underSky(built.rooms.get(state.roomVnum));
       rain.setIntensity(outdoorNow ? level : 0);
+      if (coversOf !== built) {
+        coversOf = built;
+        rain.setCovers([...built.rooms.values()].filter((info) => info.cover).map((info) => info.cover));
+      }
       rain.update(dt, camera.position);
       // Mahn-Tor's snow falls whatever the barometer says, and only under the sky.
       snow.setIntensity(state.climate === 'frost' && outdoorNow ? state.snowLevel + 0.3 * presence.value : 0);
@@ -2591,7 +2604,7 @@ async function boot() {
       state.roomVnum = vnum;
       const info = built.rooms.get(vnum);
       hud.setRoom(info.room);
-      audio.setOutdoor(info.outdoor);
+      audio.setOutdoor(underSky(info));
       state.snowLevel = snowLevelOf(info.room);
       audio.setPlace(info, state.time);
     }

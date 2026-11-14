@@ -23,12 +23,20 @@ const COUNT = 1500;
 const RADIUS = 19;
 const HEIGHT = 17;
 const STREAK = 1.15;
+/**
+ * How many roofed rooms the rain is kept out of at once, the nearest first.
+ * Rooms sit 26 m apart on a level, and the streaks run from 8.5 m under the
+ * camera to 25.5 m over it; a room further off than the nearest 24 is one
+ * whose inside cannot be seen through its doorway from here.
+ */
+const COVERS = 24;
 
 const RAIN_VERT = /* glsl */`
   attribute float seed;
   uniform float time;
   uniform float intensity;
   varying float vFade;
+  varying vec3 vWorld;
   void main() {
     // The integer part of the seed flags the lower end of the streak; the
     // fraction is the per-streak identity.
@@ -45,15 +53,27 @@ const RAIN_VERT = /* glsl */`
     // Fade the far half of the population in and out with intensity, so light
     // rain is sparse rather than faint.
     vFade = intensity >= s ? 1.0 : 0.0;
+    vWorld = (modelMatrix * vec4(pos, 1.0)).xyz;
     gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
   }`;
 
 const RAIN_FRAG = /* glsl */`
   uniform vec3 colour;
   uniform float opacity;
+  uniform vec4 coverXZ[${COVERS}];
+  uniform vec2 coverY[${COVERS}];
+  uniform int covers;
   varying float vFade;
+  varying vec3 vWorld;
   void main() {
     if (vFade < 0.5) discard;
+    // Per fragment and not per streak: a streak that crosses a roof stops at it.
+    for (int i = 0; i < ${COVERS}; i++) {
+      if (i >= covers) break;
+      vec4 b = coverXZ[i];
+      if (vWorld.x > b.x && vWorld.x < b.z && vWorld.z > b.y && vWorld.z < b.w
+        && vWorld.y > coverY[i].x && vWorld.y < coverY[i].y) discard;
+    }
     gl_FragColor = vec4(colour, opacity);
   }`;
 
@@ -94,6 +114,9 @@ export function createRain(scene) {
       intensity: { value: 0 },
       colour: { value: new THREE.Color(0xaab4bd) },
       opacity: { value: 0.26 },
+      coverXZ: { value: Array.from({ length: COVERS }, () => new THREE.Vector4()) },
+      coverY: { value: Array.from({ length: COVERS }, () => new THREE.Vector2()) },
+      covers: { value: 0 },
     },
     transparent: true,
     depthWrite: false,
@@ -107,6 +130,35 @@ export function createRain(scene) {
   scene.add(mesh);
 
   let level = 0;
+  let covers = [];
+  let pickedAt = null;
+  // The nearest roofs reaching into the rain, nearest first: again when the
+  // camera has gone a few metres. A box counts by its nearest edge, out to
+  // the cylinder and the furthest the wind carries a streak (1.6 + 0.26 m).
+  const REACH = RADIUS + 2;
+  const near = [];
+  function pickCovers(at) {
+    if (pickedAt && pickedAt.distanceToSquared(at) < 9) return;
+    pickedAt = (pickedAt || new THREE.Vector3()).copy(at);
+    near.length = 0;
+    for (const c of covers) {
+      // A streak's top starts in [0, HEIGHT) and falls HEIGHT, offset down by half.
+      if (c.y1 < at.y - HEIGHT / 2 - STREAK || c.y0 > at.y + HEIGHT * 1.5) continue;
+      const dx = Math.max(c.x0 - at.x, 0, at.x - c.x1);
+      const dy = Math.max(c.y0 - at.y, 0, at.y - c.y1);
+      const dz = Math.max(c.z0 - at.z, 0, at.z - c.z1);
+      if (dx < REACH && dz < REACH) near.push({ d: dx * dx + dy * dy + dz * dz, c });
+    }
+    near.sort((a, b) => a.d - b.d);
+    const u = material.uniforms;
+    const n = Math.min(near.length, COVERS);
+    for (let i = 0; i < n; i++) {
+      const { c } = near[i];
+      u.coverXZ.value[i].set(c.x0, c.z0, c.x1, c.z1);
+      u.coverY.value[i].set(c.y0, c.y1);
+    }
+    u.covers.value = n;
+  }
 
   return {
     mesh,
@@ -124,13 +176,24 @@ export function createRain(scene) {
     setColour(hex) {
       material.uniforms.colour.value.setHex(hex).multiplyScalar(1.18);
     },
+    /**
+     * The zone's roofed rooms (build.js's `cover` boxes). The streaks are not
+     * drawn inside them, which is what a doorway or a window onto a room
+     * from the street showed.
+     */
+    setCovers(list) {
+      covers = list;
+      pickedAt = null;
+    },
     update(dt, cameraPosition) {
       if (!mesh.visible) return;
       material.uniforms.time.value += dt;
       // Indoors is a roof over your head, not a dry spell: the streaks would
       // fall through the ceiling. The caller hides the mesh via intensity
-      // when the player is under cover; here we only follow the camera.
+      // when the player is under cover, and hands over the roofs around them
+      // in `setCovers`; here we only follow the camera.
       mesh.position.copy(cameraPosition);
+      pickCovers(cameraPosition);
     },
   };
 }

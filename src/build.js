@@ -4298,8 +4298,9 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
     const bridged = !!river.get(cellKey(cell.level, cell.x, cell.z))?.under;
     const chunk = chunkOf(cell);
     const outdoor = isOutdoor(room);
-    // What the room record carries is the mud's answer, because rain and
-    // ambience read it. What the geometry below asks is whether there are walls.
+    // What the room record carries is the mud's answer, because ambience
+    // reads it; rain asks both. What the geometry below asks is whether there
+    // are walls.
     const canopy = isCanopy(room);
     const bog = isBog(room);
     const openAir = isOpenAir(room);
@@ -5061,6 +5062,13 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
       // "The walls and ceiling seem miles away": the lining goes up, and the
       // flat ceiling that would hide it does not go in.
       const top = ceilingOf(room, cell, layout);
+      // What this ceiling keeps dry, for rain.js: the rain rides the camera, so
+      // seen from the street through a doorway it fell on the floor inside.
+      // A ruin has no roof and is rained into.
+      if (!ruin) {
+        const half = ROOM / 2 + WALL_IN;
+        rooms.get(room.vnum).cover = { x0: pos.x - half, x1: pos.x + half, z0: pos.z - half, z1: pos.z + half, y0: pos.y - SLAB, y1: pos.y + top };
+      }
       if (tree) {
         buildGreatTree({ batcher, instances, chunk, room, pos, sides, addCollider, addPlatform, decor, lights, materials, cell, layout });
       }
@@ -5869,7 +5877,13 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
     const lifted = new Set();
     const up = (o) => { if (o && !lifted.has(o) && o.y > (RELIEF_LOWEST - 0.5) * LEVEL_H) { lifted.add(o); o.y += relief.at(o.x, o.z); } };
     for (const list of [decor, lights, portals, hatchPortals, doors, crossings, veils]) list.forEach(up);
-    for (const info of rooms.values()) if (info.center.y > (RELIEF_LOWEST - 0.5) * LEVEL_H) info.center.y += relief.at(info.center.x, info.center.z);
+    for (const info of rooms.values()) {
+      if (info.center.y <= (RELIEF_LOWEST - 0.5) * LEVEL_H) continue;
+      const rise = relief.at(info.center.x, info.center.z);
+      info.center.y += rise;
+      // The ceiling the rain stops at went up with the house.
+      if (info.cover) { info.cover.y0 += rise; info.cover.y1 += rise; }
+    }
     for (const w of stats.clutter?.where || []) up(w);
   }
   if (lumps) {
