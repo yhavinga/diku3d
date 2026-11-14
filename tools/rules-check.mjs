@@ -544,6 +544,30 @@ console.log('\nSPEC_FUNS');
   check(t.game.state.permStr === before + 1 && t.game.state.practice === 18, 'train str at the sailor: +1 for 3 practices (a warrior\'s prime)',
     t.said.join(' | '));
 }
+// Practising a spell at a guildmaster: skill_lookup finds spells as well as
+// skills, by the prefix of the name, and a class still cannot practise what
+// it does not reach.
+{
+  const at = (classIndex) => {
+    const t = fresh(classIndex, 63);
+    const master = t.game.mobs.find((s) => s.proto.vnum === 3020);
+    t.stand(master.roomVnum);
+    t.eye.x = master.pos.x + 1.5; t.eye.z = master.pos.z; t.game.update(0.02, t.eye, t.look);
+    t.game.state.level = 3; t.game.state.practice = 4;
+    return t;
+  };
+  const mage = at(0);
+  const before = mage.game.state.learned['magic missile'];
+  const full = mage.say('practice magic missile');
+  const short = mage.say('practice magic');
+  check(/You (practice|are now an adept of) magic missile/.test(full) && /magic missile/.test(short) && !/can't/.test(short)
+    && mage.game.state.practice === 2 && mage.game.state.learned['magic missile'] > before,
+  'a level-3 mage practises magic missile at the guildmaster, by its name and by a prefix',
+  `${full} | ${short} | ${before}% -> ${mage.game.state.learned['magic missile']}%, ${mage.game.state.practice} left`);
+  const warrior = at(3);
+  check(warrior.say('practice magic missile') === "You can't practice that." && /You practice kick|adept of kick/.test(warrior.say('practice kick')),
+    'a warrior cannot practise magic missile, and still practises kick', warrior.said.join(' | '));
+}
 // Hiding: an aggressive mobile cannot see you -- a grey wolf in Haon Dor,
 // which jumps anyone it can see (it is not ACT_WIMPY).
 {

@@ -11,6 +11,7 @@
  */
 
 import { ITEM, DIR_NAME, EX_CLOSED, EX_ISDOOR, SECTOR } from '../are.js';
+import { SPELL_SKILLS } from '../magic.js';
 import {
   AFF, PLR, COND, LIQUIDS, capitalise, isName, isPrefix, oneArgument, numberArgument, findNamed,
   doorName, hasAff, canSee,
@@ -417,7 +418,12 @@ export function installInterp(k) {
       for (let i = 0; i < row.length; i += 3) send(row.slice(i, i + 3).join(''));
       return send(`You have ${state.practice} practice sessions left.`);
     }
-    const skill = MERC.SKILLS.find((s) => isPrefix(arg, s.name));
+    // magic.c skill_lookup walks const.c's skill_table, spells first and the
+    // other skills after them: searching the combat half alone refused every
+    // spell. The spells no class reaches by LEVEL_HERO are not on the list,
+    // but where Merc would have stopped on one of them, nothing later matches
+    // either, so the answer is the same refusal.
+    const skill = SPELL_SKILLS.find((s) => isPrefix(arg, s.name)) || MERC.SKILLS.find((s) => isPrefix(arg, s.name));
     reply(game.practice(skill ? skill.key : '-'));
   }
 
