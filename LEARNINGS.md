@@ -6,6 +6,34 @@ are promoted from, with the measurements that settled each one. Add to the
 top, date the section, keep the numbers: a finding without its measurement
 is an opinion.
 
+## 2026-11-15 — a bear under the floor
+
+A player at the terminal gateway, in Mud School's Center of Arena (#3734):
+fighting the bear, and nothing happened, no blow either way.
+
+- **"Here" was 9 m on the map, at any height.** interp.js `charsHere`, the
+  get_char_room behind every command that names someone (kill, cast,
+  consider, look, backstab, steal), took a mobile or a player in another
+  room as here when it stood within 9 m flat. Mud School's dungeon lies under
+  its arena, #3748 right under #3734, so from the arena's centre the bears
+  7.6 m down behind the shut grate were listed by `look` and could be
+  named. `kill bear` began the fight out of reach, the bear walked to 2.18 m
+  flat beneath the player, and the reach (`MELEE`, 3.2 m) and the break-off
+  (`BREAK`, 14 m) are both measured in three dimensions: 7.9 m apart,
+  neither could strike and the fight never ended, and every typed direction
+  answered "No way!  You are still fighting!". Out of the room, a body is
+  here now only within 9 m and less than half a storey (3.8 m) up or down.
+- **It was not Mud School's alone.** 997 of the 2,509 built rooms have
+  another room a storey or more above or below within 9 m flat; the Temple
+  of Midgaard stands over the sewer.
+- **Placing a player by teleport did not reproduce it.** A first headless
+  run put the character in #3751 beside the bears, and the fight ran
+  normally. What the player said, "I am in the center of arena", was the
+  clue; a server, the gateway and a new character in #3734 with a bear
+  walked to #3748 below gave "You attack the bear." and then twelve seconds
+  of nothing, and "They aren't here." with the fix. rules-check's five new
+  checks: four fail on the old code.
+
 ## 2026-11-14 — rain under a roof, and practising a spell
 
 Two reports from a player in one sitting: it rained inside rooms, and at

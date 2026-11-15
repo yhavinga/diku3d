@@ -809,6 +809,12 @@ choose.
   cancelled the flight ("caught on the way"): a wimpy smurf "fled" 15 times a
   minute and never left the road. `facingTarget` and `attackSlot` skip a
   fleeing mobile; `wimpy.mjs` holds it.
+- **Who is here is your room, or within 9 m on your own floor** (interp.js
+  `charsHere`, `onYourFloor`: under half a storey up or down). Flat 9 m took
+  Mud School's bears from the dungeon under the arena, and `kill bear` began
+  a fight neither side could ever reach, since `MELEE` and `BREAK` measure in
+  three dimensions; 997 of 2,509 built rooms have a room a storey above or
+  below within 9 m. A new "near you" test needs the floor as well as the map.
 - **The command line's "corpse" is the nearest, Merc's the newest.**
   Autoloot and autosac work on the corpse `mobDied` just made, through
   `getFrom` and `sacrifice`; `interpret('get all corpse')` looted an older one
