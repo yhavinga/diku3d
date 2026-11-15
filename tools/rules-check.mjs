@@ -83,6 +83,30 @@ console.log('\nTHE COMMAND LINE');
   check(t.say('look west') === 'You see the river flowing west into the Forest of Haon-Dor.', 'look <dir> still reads its words', t.say('look west'));
 }
 
+// ------------------------------------------------- a storey up or down --
+console.log('\nWHO IS HERE, A STOREY UP OR DOWN');
+{
+  // Mud School's dungeon lies under its arena: from #3734 a bear in #3748,
+  // 7.6 m below, was "here" by the 9 m rule, and `kill bear` began a fight in
+  // which neither could reach the other. One mobile of a name no other has,
+  // out of its room and 6 m off yours: below the floor, then on it.
+  const t = fresh();
+  t.stand(3001);
+  const counts = new Map();
+  for (const s of t.game.mobs) for (const kw of s.proto.keywords.split(' ')) counts.set(kw, (counts.get(kw) || 0) + 1);
+  const slot = t.game.mobs.find((s) => !s.dead && s.roomVnum !== 3001 && counts.get(s.proto.keywords.split(' ')[0]) === 1);
+  const name = slot.proto.keywords.split(' ')[0];
+  const c = built.rooms.get(3001).center;
+  slot.pos = { x: c.x + 6, y: c.y - LEVEL_H, z: c.z };
+  check(t.say(`consider ${name}`) === "They're not here.", 'a mobile a storey below, out of the room, is not here', `${name} in #${slot.roomVnum}: ${t.say(`consider ${name}`)}`);
+  check(t.say(`kill ${name}`) === "They aren't here.", '...and kill does not begin a fight with it', t.say(`kill ${name}`));
+  check(!t.game.state.fighting, '...nor is anyone fighting');
+  slot.pos = { x: c.x + 6, y: c.y + LEVEL_H, z: c.z };
+  check(t.say(`consider ${name}`) === "They're not here.", 'a storey above is not here either', t.say(`consider ${name}`));
+  slot.pos = { x: c.x + 6, y: c.y, z: c.z };
+  check(t.say(`consider ${name}`) !== "They're not here.", 'on your own floor, 6 m off, out of the room, it still is', t.say(`consider ${name}`));
+}
+
 // ---------------------------------------------------------- socials -----
 console.log('\nA SOCIAL OF OUR OWN');
 {

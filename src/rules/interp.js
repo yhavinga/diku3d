@@ -96,14 +96,25 @@ export function installInterp(k) {
    */
   function charsHere() {
     const list = mobs
-      .filter((s) => !s.dead && (s.roomVnum === state.roomVnum
-        || Math.hypot(s.pos.x - k.position.x, s.pos.z - k.position.z) < 9))
+      .filter((s) => !s.dead && (s.roomVnum === state.roomVnum || onYourFloor(s.pos)))
       .sort((a, b) => Math.hypot(a.pos.x - k.position.x, a.pos.z - k.position.z)
         - Math.hypot(b.pos.x - k.position.x, b.pos.z - k.position.z));
     if (!k.multi) return list;
     const others = k.players.filter((pc) => pc.ch !== state && canSee(state, pc.ch)
-      && (pc.ch.roomVnum === state.roomVnum || Math.hypot(pc.position.x - k.position.x, pc.position.z - k.position.z) < 9));
+      && (pc.ch.roomVnum === state.roomVnum || onYourFloor(k.feetOf(pc.ch))));
     return [...others, ...list];
+  }
+  /** nav.js LEVEL_H. */
+  const STOREY = 7.6;
+  /**
+   * Out of your room, but within 9 m on your own floor: never a storey up or
+   * down. Mud School's dungeon lies under its arena, and from the arena's
+   * centre `kill bear` took a bear 7.6 m below the floor and began a fight in
+   * which neither could ever reach the other.
+   */
+  function onYourFloor(feet) {
+    const mine = k.feetOf(state);
+    return Math.hypot(feet.x - mine.x, feet.z - mine.z) < 9 && Math.abs(feet.y - mine.y) < STOREY / 2;
   }
   const isPc = (x) => !!(x && x !== 'self' && x.ch && !x.proto);
   const keywordsOf = (x) => (isPc(x) ? x.ch.name : x.proto.keywords);
