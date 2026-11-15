@@ -20,6 +20,7 @@ import { createNav } from '../src/nav.js';
 import { AFF } from '../src/rules/handler.js';
 import { installSave, serialize, restore } from '../src/save.js';
 import { EXTRA_SOCIALS } from '../src/rules/socials-extra.js';
+import { typedDirection } from '../src/rules/interp.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const FILES = ['midgaard', 'haon', 'shire', 'marsh', 'trollden', 'grave'];
@@ -81,6 +82,16 @@ console.log('\nTHE COMMAND LINE');
   check(t.say('exits') === 'Obvious exits: | East  - On the River', 'exits leaves out an exit to room -1', t.say('exits'));
   check(t.say('exits auto') === '[Exits: east]', '...and so does the room line', t.say('exits auto'));
   check(t.say('look west') === 'You see the river flowing west into the Forest of Haon-Dor.', 'look <dir> still reads its words', t.say('look west'));
+}
+// On a server a page walks a typed direction itself (link.js); the server has
+// no body to walk and answers "Alas", so every spelling Merc reads as one must
+// be caught here. A phone capitalises the first letter of a line.
+{
+  const read = (line) => typedDirection(line);
+  const ways = ['down', 'Down', 'D', 'DOWN', ' d ', 'East', 'n', 'We', 'U'].map(read);
+  check(ways.join() === '5,5,5,5,5,1,0,3,4', 'a typed direction is read in any case, by the prefix rule', ways.join());
+  const others = ['say down', 'wear', 'Wear', 'look', '', 'd2'].map(read);
+  check(others.every((d) => d === -1), '...and a line that is no direction is not one', others.join());
 }
 
 // ------------------------------------------------- a storey up or down --

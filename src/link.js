@@ -25,6 +25,7 @@ import { castClipOf } from './people.js';
 import { staggers } from './motion.js';
 import { SKILL_CONTACT, DISARM_FLICK } from './fx.js';
 import { PLR } from './rules/handler.js';
+import { typedDirection } from './rules/interp.js';
 
 /** The protocol this page speaks; the server says its own in `hello`. */
 export const PROTOCOL = 2;
@@ -406,9 +407,9 @@ export function attachSocketLink(link, game, host, enter) {
     const text = String(line).trim();
     if (!text) return null;
     const word = text.split(/\s+/)[0].toLowerCase();
-    const dir = /^[a-z]+$/.test(word) ? DIRS.findIndex((d) => d.startsWith(word)) : -1;
+    const dir = typedDirection(text);
     // The body is this page's: a direction walks it here, and the server sees it arrive.
-    if (dir >= 0 && text === word) {
+    if (dir >= 0) {
       const r = host.walk(dir);
       if (r && r.text) game.inject({ kind: 'out', text: r.text });
       else lookFrom = serverRoom;

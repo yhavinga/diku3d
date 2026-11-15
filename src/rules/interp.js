@@ -76,6 +76,20 @@ export function act(format, ch, victim = null, extra = {}) {
   return capitalise(text);
 }
 
+/**
+ * The exit a line typed on a page walks, or -1: a direction word alone, by
+ * interp.c's prefix rule (north before east ...), in any case, since
+ * one_argument lowercases it. On a server the body is the page's to walk,
+ * and a direction the page lets through reaches a server with no body to
+ * walk, which answers "Alas, you cannot go that way.". A phone capitalises
+ * the first letter of a line: "Down" in #3711 was refused that way, with
+ * Down - The Cage Room in its exits.
+ */
+export function typedDirection(line) {
+  const word = String(line).trim().toLowerCase();
+  return /^[a-z]+$/.test(word) ? DIR_NAME.findIndex((d) => d.startsWith(word)) : -1;
+}
+
 export function installInterp(k) {
   const { world, ground, mobs, emit, game } = k;
   // Whoever's turn it is (game.js `bind`): Merc's `ch`.
