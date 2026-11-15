@@ -3120,13 +3120,22 @@ export function createGame({
     emit({ kind: 'say', speaker, slot, said: text, text: `${capitalise(speaker)} tells you '${text}'` });
   }
 
-  /** act_obj.c: find_keeper -- shop hours included, since the sky already has a clock. */
+  /**
+   * act_obj.c: find_keeper -- shop hours included, since the sky already has
+   * a clock. Merc looks in your room, and so does this, wherever in it you
+   * stand; within 6 m counts as well, across a doorway. The 6 m alone told a
+   * terminal player "You can't do that here." with the baker in the room: the
+   * walker ends a step at a random spot, and 44% of those in #3009 are over
+   * 6 m from him.
+   */
+  function keepersNear() {
+    const out = mobs.filter((slot) => !slot.dead && slot.record.shop && slot.roomVnum === state.roomVnum);
+    for (const slot of mobsNear(position, 6)) if (slot.record.shop && !out.includes(slot)) out.push(slot);
+    return out;
+  }
+
   function keeperNear() {
-    for (const slot of mobsNear(position, 6)) {
-      if (!slot.record.shop || slot.dead) continue;
-      return slot;
-    }
-    return null;
+    return keepersNear()[0] || null;
   }
 
   function shopHere() {
@@ -3153,10 +3162,7 @@ export function createGame({
   }
 
   function findKeeper(keeperVnum) {
-    for (const slot of mobsNear(position, 6)) {
-      if (slot.proto.vnum === keeperVnum && slot.record.shop) return slot;
-    }
-    return null;
+    return keepersNear().find((slot) => slot.proto.vnum === keeperVnum) || null;
   }
 
   /** act_obj.c: do_buy. */

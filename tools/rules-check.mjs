@@ -660,6 +660,27 @@ console.log("\nTHE MUD'S CLOCK");
   check(shut && !shut.open && /come back later/.test(early) && t.game.shopHere().open,
     "the jeweller is shut at 3:00 and open at noon, by the mud's hour", early);
 }
+// act_obj.c find_keeper looks in your room. The terminal's walker ends a step
+// anywhere in a room, and from across his own bakery the baker was not there.
+{
+  const t = fresh();
+  t.game.setMudHour(12);
+  t.game.state.gold = 500;
+  const baker = t.game.mobs.find((s) => s.proto.vnum === 3001 && s.record.shop);
+  const c = built.rooms.get(baker.roomVnum).center;
+  const ox = baker.pos.x - c.x; const oz = baker.pos.z - c.z; const r = Math.hypot(ox, oz) || 1;
+  t.stand(baker.roomVnum, (-ox / r) * 4.3, (-oz / r) * 4.3);
+  const away = Math.hypot(t.eye.x - baker.pos.x, t.eye.y - baker.pos.y, t.eye.z - baker.pos.z);
+  const listed = t.say('list');
+  const bought = t.say('buy pie');
+  check(t.game.state.roomVnum === 3009 && away > 6 && /pie/.test(listed) && /You buy/.test(bought),
+    'across the bakery from the baker, over 6 m, list and buy pie still work',
+    `#${t.game.state.roomVnum}, ${away.toFixed(1)} m: ${listed.slice(0, 60)} | ${bought}`);
+  t.stand(3013);
+  const street = Math.hypot(t.eye.x - baker.pos.x, t.eye.y - baker.pos.y, t.eye.z - baker.pos.z);
+  check(t.game.state.roomVnum === 3013 && street > 6 && t.say('list') === "You can't do that here.",
+    'out on the street, over 6 m from the baker, list finds no shop', `#${t.game.state.roomVnum}, ${street.toFixed(1)} m`);
+}
 
 // -------------------------------------------------------------- skills ----
 console.log('\nSKILLS');
