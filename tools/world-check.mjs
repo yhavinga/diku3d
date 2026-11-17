@@ -22,6 +22,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArea, buildWorld, SECTOR, DIR_NAME } from '../src/are.js';
 import { layoutWorld } from '../src/layout.js';
 import { planZones, layoutZone, HOME_AREAS, HOME_MAX_ROOMS } from '../src/zones.js';
+import { createNav } from '../src/nav.js';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const areaDir = join(root, 'merc21', 'area');
@@ -37,7 +38,7 @@ const files = args.length ? args
 const isUnbuilt = (room) => room.sector === SECTOR.AIR;
 
 /**
- * Hard invariants: things that are wrong wherever they appear. All four are
+ * Hard invariants: things that are wrong wherever they appear. All five are
  * silent across all 43 stock areas, which is the bar -- a check that reports
  * something on a healthy world teaches everyone to ignore it, and then it is
  * worth less than nothing when it finally has something to say.
@@ -88,6 +89,51 @@ const CHECKS = [
           if (used.has(dir)) faults.push(`#${vnum} ${DIR_NAME[dir]} allocated twice`);
           used.set(dir, side);
         });
+      }
+      return faults;
+    },
+  },
+  {
+    name: 'route that leaves its street',
+    why: 'nav.js plans the walks of the server\'s mobiles and of the terminal\'s players without '
+       + 'geometry, so a route pulled across a cell its street goes round goes through whatever '
+       + 'stands there, and the server refuses it: "Alas, you cannot go that way."',
+    run(world, layout) {
+      const built = { rooms: new Map(), portals: [] };
+      for (const [vnum, cell] of layout.cells) {
+        const room = world.rooms.get(vnum);
+        built.rooms.set(vnum, { room, cell, unbuilt: isUnbuilt(room) || undefined });
+      }
+      const nav = createNav({ layout, built, world });
+      const { CELL, LEVEL_H } = nav;
+      const HALF = CELL / 2;
+      // Half a sample: the pull samples its line at a third of one and may clip a cell's corner by centimetres.
+      const SLACK = 0.25;
+      const faults = [];
+      for (const link of layout.links) {
+        if (link.kind !== 'alley' || !link.path || !link.to) continue;
+        // The link's own exits: a maze may join one pair of rooms by two streets.
+        for (const [a, b, dir] of [[link.from, link.to, link.dir], [link.to, link.from, link.exitBack?.dir]]) {
+          if (!(dir >= 0 && dir <= 3) || built.rooms.get(a.vnum).unbuilt || built.rooms.get(b.vnum).unbuilt) continue;
+          let seed = (a.vnum * 31 + b.vnum) % 2147483646 + 1;
+          const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+          const start = { x: a.x * CELL + 2.5, y: a.level * LEVEL_H, z: a.z * CELL };
+          const route = nav.route(a.vnum, dir, b.vnum, start, rand);
+          if (!route || route.portal) continue;
+          // Its street, and the ground of the room it ends in: the goal is a spot anywhere on that.
+          const cells = [a, ...link.path, b, ...(nav.territory(b.vnum)?.cells || [])];
+          const off = (x, z) => Math.min(...cells.map((c) => Math.hypot(
+            Math.max(0, Math.abs(x - c.x * CELL) - HALF), Math.max(0, Math.abs(z - c.z * CELL) - HALF))));
+          const pts = [start, ...route.points];
+          let worst = 0;
+          for (let i = 1; i < pts.length; i++) {
+            const n = Math.ceil(Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z) / 0.1);
+            for (let k = 0; k <= n; k++) {
+              worst = Math.max(worst, off(pts[i - 1].x + ((pts[i].x - pts[i - 1].x) * k) / n, pts[i - 1].z + ((pts[i].z - pts[i - 1].z) * k) / n));
+            }
+          }
+          if (worst > SLACK) faults.push(`#${a.vnum} ${DIR_NAME[dir]} -> #${b.vnum} goes ${worst.toFixed(1)} m outside its street`);
+        }
       }
       return faults;
     },

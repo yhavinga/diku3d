@@ -379,14 +379,19 @@ export function createNav({ layout, built, world }) {
 
   // -- paths -------------------------------------------------------------------
 
-  /** Walkable along a straight line, sampled at a third of the grid. */
-  function clearLine(level, ax, az, bx, bz, allowWet = true) {
+  /**
+   * Walkable along a straight line, sampled at a third of the grid; with
+   * `allowed` (a Set of cellKey), only through those cells.
+   */
+  function clearLine(level, ax, az, bx, bz, allowWet = true, allowed = null) {
     const d = Math.hypot(bx - ax, bz - az);
     const n = Math.max(1, Math.ceil(d / (NAV_RES / 3)));
     for (let k = 0; k <= n; k++) {
       const t = k / n;
-      const s = sample(ax + (bx - ax) * t, az + (bz - az) * t, level);
+      const x = ax + (bx - ax) * t; const z = az + (bz - az) * t;
+      const s = sample(x, z, level);
       if (!s || (s === WET && !allowWet)) return false;
+      if (allowed && !allowed.has(cellKey(level, cellOfIndex(ixOf(x)), cellOfIndex(ixOf(z))))) return false;
     }
     return true;
   }
@@ -518,15 +523,19 @@ export function createNav({ layout, built, world }) {
     // The exact goal where it is itself open, rather than its sample centre.
     const last = raw[raw.length - 1];
     if (sample(to.x, to.z, level) && clearLine(level, last.x, last.z, to.x, to.z)) raw.push({ x: to.x, z: to.z });
-    // String-pull: from each kept point, jump to the furthest one in sight.
+    // String-pull: from each kept point, jump to the furthest one in sight,
+    // inside `cells` as the search was. Headless every sample is open, and
+    // the server's and the gateway's routes were pulled straight across a
+    // cell the street goes round: #3012 south to #3017 through the Armoury's
+    // walls, which the server's judge refuses.
     const out = [];
     let anchor = { x: from.x, z: from.z };
-    if (!clearLine(level, anchor.x, anchor.z, raw[0].x, raw[0].z)) anchor = raw[0];
+    if (!clearLine(level, anchor.x, anchor.z, raw[0].x, raw[0].z, true, allowed)) anchor = raw[0];
     let k = 0;
     while (k < raw.length - 1) {
       let far = k + 1;
       for (let m = raw.length - 1; m > k + 1; m--) {
-        if (clearLine(level, anchor.x, anchor.z, raw[m].x, raw[m].z)) { far = m; break; }
+        if (clearLine(level, anchor.x, anchor.z, raw[m].x, raw[m].z, true, allowed)) { far = m; break; }
       }
       out.push(raw[far]);
       anchor = raw[far];
