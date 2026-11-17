@@ -603,6 +603,46 @@ console.log('\nSPEC_FUNS');
   check(warrior.say('practice magic missile') === "You can't practice that." && /You practice kick|adept of kick/.test(warrior.say('practice kick')),
     'a warrior cannot practise magic missile, and still practises kick', warrior.said.join(' | '));
 }
+// do_practice and do_train look in your room, as find_keeper does: the
+// terminal's walker ends a step anywhere in a room, and from its far corner
+// the guildmaster and the sailor were out of reach.
+{
+  /** The corner of the master's room farthest from him that still counts as his room, and how far that is. */
+  const farCorner = (t, master) => {
+    let best = null;
+    for (const [dx, dz] of [[-5.5, -5.5], [-5.5, 5.5], [5.5, -5.5], [5.5, 5.5]]) {
+      t.stand(master.roomVnum, dx, dz);
+      if (t.game.state.roomVnum !== master.roomVnum) continue;
+      const d = Math.hypot(t.eye.x - master.pos.x, t.eye.y - master.pos.y, t.eye.z - master.pos.z);
+      if (!best || d > best.d) best = { d, dx, dz };
+    }
+    t.stand(master.roomVnum, best.dx, best.dz);
+    return best.d;
+  };
+  const mage = fresh(0, 63);
+  mage.game.state.level = 3; mage.game.state.practice = 4;
+  const master = mage.game.mobs.find((s) => s.proto.vnum === 3020);
+  const away = farCorner(mage, master);
+  const practised = mage.say('practice magic missile');
+  check(mage.game.state.roomVnum === master.roomVnum && away > 6 && /You (practice|are now an adept of) magic missile/.test(practised),
+    'from the far corner of the guild, over 6 m from the guildmaster, practice still works',
+    `#${mage.game.state.roomVnum}, ${away.toFixed(1)} m: ${practised}`);
+  mage.stand(3013);
+  check(mage.game.state.roomVnum === 3013 && mage.say('practice magic missile') === "You can't do that here.",
+    'out on the street, practice finds no guildmaster', `#${mage.game.state.roomVnum}`);
+
+  const t = fresh(3, 61);
+  const sailor = t.game.mobs.find((s) => s.proto.vnum === 3007);
+  const far = farCorner(t, sailor);
+  const before = t.game.state.permStr;
+  const trained = t.say('train str');
+  check(t.game.state.roomVnum === sailor.roomVnum && far > 9 && t.game.state.permStr === before + 1,
+    'from the far corner of his room, over 9 m from the sailor, train still works',
+    `#${t.game.state.roomVnum}, ${far.toFixed(1)} m: ${trained}`);
+  t.stand(3013);
+  check(t.game.state.roomVnum === 3013 && t.say('train str') === "You can't do that here.",
+    'out on the street, train finds no trainer', `#${t.game.state.roomVnum}`);
+}
 // Hiding: an aggressive mobile cannot see you -- a grey wolf in Haon Dor,
 // which jumps anyone it can see (it is not ACT_WIMPY).
 {

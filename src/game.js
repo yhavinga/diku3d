@@ -3121,17 +3121,23 @@ export function createGame({
   }
 
   /**
-   * act_obj.c: find_keeper -- shop hours included, since the sky already has
-   * a clock. Merc looks in your room, and so does this, wherever in it you
-   * stand; within 6 m counts as well, across a doorway. The 6 m alone told a
-   * terminal player "You can't do that here." with the baker in the room: the
-   * walker ends a step at a random spot, and 44% of those in #3009 are over
-   * 6 m from him.
+   * The mobiles `pred` picks that are here to deal with: Merc looks in your
+   * room (act_obj.c find_keeper, act_info.c do_practice, act_move.c
+   * do_train), and so does this, wherever in it you stand; within `reach`
+   * counts as well, across a doorway. The distance alone told a terminal
+   * player "You can't do that here." with the baker in the room: the walker
+   * ends a step at a random spot, and 44% of those in #3009 are over 6 m from
+   * him.
    */
-  function keepersNear() {
-    const out = mobs.filter((slot) => !slot.dead && slot.record.shop && slot.roomVnum === state.roomVnum);
-    for (const slot of mobsNear(position, 6)) if (slot.record.shop && !out.includes(slot)) out.push(slot);
+  function mobsHere(pred, reach) {
+    const out = mobs.filter((slot) => !slot.dead && slot.roomVnum === state.roomVnum && pred(slot));
+    for (const slot of mobsNear(position, reach)) if (pred(slot) && !out.includes(slot)) out.push(slot);
     return out;
+  }
+
+  /** act_obj.c: find_keeper -- shop hours included, since the sky already has a clock. */
+  function keepersNear() {
+    return mobsHere((slot) => slot.record.shop, 6);
   }
 
   function keeperNear() {
@@ -3218,7 +3224,7 @@ export function createGame({
   /** act_info.c: do_practice. Only in front of a mobile the world flagged ACT_PRACTICE. */
   function practice(key) {
     if (state.level < 3) return { ok: false, text: 'You must be third level to practice.  Go train instead!' };
-    const trainer = mobsNear(position, 6).find((slot) => (slot.proto.act & ACT_PRACTICE));
+    const trainer = mobsHere((slot) => slot.proto.act & ACT_PRACTICE, 6)[0];
     if (!trainer) return { ok: false, text: "You can't do that here." };
     if (state.practice <= 0) return { ok: false, text: 'You have no practice sessions left.' };
     const skill = ALL_SKILLS.find((s) => s.key === key);
@@ -3861,7 +3867,7 @@ export function createGame({
     get ways() { return ways; },
     zoneHooks, sameZone, embody, disembody, ringSpot, FAR,
     mobs, ground, gates, protoInfo, emit, ctx, game, SPEC_FUNS, rules,
-    wake, order, moveMobile, mobsNear, objToRoom, objFromRoom, dropSpot, removeBody, atHand,
+    wake, order, moveMobile, mobsNear, mobsHere, objToRoom, objFromRoom, dropSpot, removeBody, atHand,
     toRoom, recall, breakOff, facingAway, weather: () => weather, dist2, updatePos,
     damage: (ch, victim, dam, dt) => damage(ch, victim, dam, dt, ctx),
     multiHit: (ch, victim, dt) => multiHit(ch, victim, dt, ctx),

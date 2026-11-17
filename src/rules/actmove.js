@@ -363,7 +363,7 @@ export function installMove(k) {
 
   /** do_train: at a trainer, five practices a point (three for your prime), to 18. */
   function trainerHere() {
-    return k.mobsNear(k.position, 9).find((slot) => slot.proto.act & ACT_TRAIN) || null;
+    return k.mobsHere((slot) => slot.proto.act & ACT_TRAIN, 9)[0] || null;
   }
 
   function train(stat) {
