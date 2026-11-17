@@ -6,6 +6,51 @@ are promoted from, with the measurements that settled each one. Add to the
 top, date the section, keep the numbers: a finding without its measurement
 is an opinion.
 
+## 2026-11-17 — a baker, a cage room and a guild, from the terminal
+
+Three reports from players, two of them at the terminal gateway: list in
+the Bakery said "You can't do that here." with the baker listed; "Down" in
+Mud School's #3711 was refused with the Cage Room in the exits; and at the
+west end of Main Street south to the Guild of Magic Users was refused.
+
+- **Merc asks the room, and a distance is not a room.** shopHere, buy and
+  sell found a keeper within 6 m of the eye, practice a guildmaster within
+  6 m and train a trainer within 9 m. On a page a player walks up to the
+  counter; the terminal's walker ends a step at a random spot in the room,
+  and 44% of 400 such spots in #3009 were over 6 m from the baker. game.js
+  `mobsHere` is find_keeper's rule (in your room, or within reach across a
+  doorway) for all three. At the gateway list refused 7 of 12 walks into
+  the bakery before, 0 of 12 after. In rules-check, from the far corner of
+  the mage guild, 9.9 m from the guildmaster, practice failed and now
+  works, and so does train 9.9 m from the sailor.
+- **A phone capitalises the first letter of a line.** link.js took a line
+  as a direction only as the exact lowercase word, so "Down", "D", "DOWN"
+  and "East" went to the server, which has no body to walk and refused.
+  Not proven to be what the player typed; the page reads it in any case
+  now, as term.mjs already did.
+- **A straight line is only as honest as the grid it is drawn on.** nav.js
+  `findPath` confined its A* search to a street's cells and then pulled the
+  path taut with `clearLine`, which looked at every cell. On the page the
+  walls stop the pull; on the server and at the gateway nav has no geometry,
+  every sample is open, and #3012's street to #3017, which goes round the
+  Armoury, was pulled straight through it. The walker rehearses every walk
+  with the server's judge, which refused "through the wall of #3020", so the
+  terminal said "Alas, you cannot go that way." Across all zones 588 routes
+  left their street (world-check's new invariant); the gateway's walker over
+  all 5,216 exits, offline on a simulated clock, was refused 90 times through
+  a wall and 14 off the map before, 21 and 5 to 7 after. At the gateway,
+  #3012 south: 6 of 6 refused before, 0 of 6 after.
+- **The sweep is cheap and finds what nobody typed.** createStride with a
+  stub link and setTimeout, `performance.now` and `Date.now` on one simulated
+  clock walks every exit in the world in 3 s. It also found what is still
+  open: 183 ways up or down that the walker cannot take at all, among them
+  #3711 down to the Cage Room, #3030 down to the sewer and the temple's own
+  way up. They are `portal` links, and nav.js `route` finds a vertical
+  portal only through `built.portals`, which build.js fills on a page and
+  the server leaves empty. The remaining 21 wall refusals are mostly the
+  wall of the start or target room itself, in small rooms that join each
+  other on two sides (hitower, Mahn-Tor's "Lost in the Mist").
+
 ## 2026-11-15 — a bear under the floor
 
 A player at the terminal gateway, in Mud School's Center of Arena (#3734):

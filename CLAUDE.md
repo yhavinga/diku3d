@@ -560,7 +560,17 @@ choose.
   (`createStride` is the walking, for any client that is not a page;
   `createWalker` the terminal's around it). After changing the judge, a doorway or how a room is
   walled, run `node tools/ssh-check.mjs` too: it counts the walking body's
-  refused positions, and there must be none.
+  refused positions, and there must be none. A typed direction is read in
+  any case, by interp.c's prefix rule, on a page (interp.js
+  `typedDirection`, asked by link.js) and at a terminal (term.mjs
+  `directionOf`): a phone capitalises "Down", and the server refuses it.
+- **Headless, nav.js sees no walls, so a route must keep to its cells**
+  (`findPath`: the A* search and the pull that straightens it both stay in
+  the cells they were given). The server's mobiles and the gateway's walker
+  plan with a nav that has no geometry; a pull across the whole grid took
+  #3012 south straight through the Armoury round which its street goes,
+  and the judge refused every such walk. world-check's "route that leaves
+  its street" holds it over every zone.
 - **Slopes are judged on the hill's own grade, and the feet follow them exactly**
   (player.js `gradeAlong`, `follows`). The first rule compared one frame's rise
   with one frame's run, with the feet's own easing lag in the rise: at 60 Hz that
@@ -815,6 +825,13 @@ choose.
   a fight neither side could ever reach, since `MELEE` and `BREAK` measure in
   three dimensions; 997 of 2,509 built rooms have a room a storey above or
   below within 9 m. A new "near you" test needs the floor as well as the map.
+- **A shopkeeper, guildmaster or trainer is found in your room** (game.js
+  `mobsHere(pred, reach)`: your room, or within `reach` across a doorway),
+  as act_obj.c find_keeper, do_practice and do_train do. The terminal's
+  walker ends a step at a random spot in a room, and 44% of those in the
+  Bakery are over 6 m from the baker: by distance alone list, buy, practice
+  and train answered "You can't do that here." A new "is anyone here to deal
+  with" asks `mobsHere`.
 - **The command line's "corpse" is the nearest, Merc's the newest.**
   Autoloot and autosac work on the corpse `mobDied` just made, through
   `getFrom` and `sacrifice`; `interpret('get all corpse')` looted an older one
