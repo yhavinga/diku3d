@@ -6,6 +6,44 @@ are promoted from, with the measurements that settled each one. Add to the
 top, date the section, keep the numbers: a finding without its measurement
 is an opinion.
 
+## 2026-11-26 — vertical portals, bent corridors, and fleeing at full health
+
+Three player notes: Mud School's `#3711` down to the Cage Room and the Arena's
+up exit to `#3760` still refused with exits listed; and in the sewer below the
+Thieves' Guild (`#7043`), Rook and Sienna broke off fights at 20/20 HP after
+one round, losing 25 exp each with wimpy 4-5.
+
+- **192 vertical portals were invisible headless.** `nav.js` `route` fell back to
+  a synthetic arch when `built.portals` was empty only for `dir < 4`. Headless
+  (server and terminal gateway / `createStride`), all 192 vertical `portal`
+  links — including `#3711` down to `#3712` and all 25 Arena rooms up to
+  `#3760` — returned `null`. Falling back to `link.side` (or a room corner when
+  all four walls hold alleys) clears all 192.
+- **Bent corridors, walled-room spots, and hill lifts in `walker.mjs`.** Walking
+  alleys via their own `alley.path` cell centres and `entryDir`/`exitDir`
+  doorways (instead of headless `nav.js`'s wall-blind string-pull), confining
+  headless `randomSpot` inside `ROOM - 2` for walled rooms, clamping recalled
+  offsets inside `WALL_LINE`, and using `w.liftAt` in `spotIn` (not only mound
+  lifts) took the offline `createStride` sweep over all 5,755 open exits from
+  222 failures (192 vertical portals, 23 wall clips including `#7043 <-> #7044`,
+  7 hill-relief off-the-map) to 0 real failures.
+- **A wandering mob caught mid-walk still held its old room as `slot.anchor`.**
+  In the sewer below the Thieves' Guild, `#7043` to `#7044` is a 58.1 m, 7-cell
+  corridor (well over `LEASH = 26 m`). When a wandering aggressive mob (`#7001`
+  bat, `#7002` rat) engaged a player on arrival, `moveMobs` cleared
+  `slot.travel` without moving `slot.anchor`, so on the next frame
+  `dist2(slot.pos, slot.anchor) > LEASH^2` sent the mob sprinting back to its
+  old room; once past `BREAK` (14 m), `playerRound()` fired `breakOff(true)`
+  ("You flee from combat! You lose 25 exps.") at 20/20 HP. Reproducing `#7001`
+  walking `#7044 -> #7043` into Sienna triggered `breakOff(true)` at 20/20 HP on
+  the first run; updating `slot.anchor` on non-sentinels caught mid-walk,
+  making `stopFighting(ch, true)` clear every player and mobile fighting `ch`
+  (Merc `fight.c:stop_fighting`, fixing two-player group fights when a wimpy
+  mob flees), and gating `playerRound()`'s `breakOff(true)` on the player
+  actually having moved away past `BREAK` (never when standing still or when
+  the foe is dead) eliminated all false flees while preserving real walk-away
+  flees. `rules-check.mjs` and `ssh-check.mjs` hold all cases.
+
 ## 2026-11-17 — a baker, a cage room and a guild, from the terminal
 
 Three reports from players, two of them at the terminal gateway: list in

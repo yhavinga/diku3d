@@ -277,6 +277,37 @@ await a.see(new RegExp(`${roomName(temple)}[\\s\\S]*${roomName(temple)}`), 'a li
 check(!a.text.slice(from).includes(roomName(up)), '...not at the room the walk set out from');
 check(mud.stats.refused === refusedBefore, 'the server refused none of the walking body\'s positions', `${mud.stats.refused - refusedBefore} refused`);
 
+console.log('\nVERTICAL PORTALS AND BENT CORRIDORS, AT A TERMINAL');
+{
+  const refusedStart = mud.stats.refused;
+  const placeTester = async (vnum) => {
+    mud.game.placePlayer(tester.pc, vnum);
+    await until(() => tester.pc.ch.roomVnum === vnum);
+    await pause(200);
+  };
+  // #3711 down -> #3712 The Cage Room (vertical portal with link.side = 0)
+  await placeTester(3711);
+  from = a.mark();
+  a.type('down');
+  await a.see(new RegExp(roomName(3712)), '"down" from Mud School #3711 walks into The Cage Room (#3712)', from, 8000);
+  check(tester.pc.ch.roomVnum === 3712, '...and the server counts Tester in #3712', tester.pc.ch.roomVnum);
+  // #3744 up -> #3760 A Safe Room (vertical portal with link.side = null, all 4 walls hold alleys)
+  await placeTester(3744);
+  from = a.mark();
+  a.type('up');
+  await a.see(new RegExp(roomName(3760)), '"up" from the Arena (#3744) walks into A Safe Room (#3760)', from, 8000);
+  check(tester.pc.ch.roomVnum === 3760, '...and the server counts Tester in #3760', tester.pc.ch.roomVnum);
+  // #7043 south -> #7044 (7-cell sewer corridor that wraps round #7043's own west wall)
+  await placeTester(7043);
+  from = a.mark();
+  a.type('south');
+  await a.see(new RegExp(roomName(7044)), '"south" from #7043 walks the 7-cell sewer corridor into #7044 without clipping #7043\'s wall', from, 8000);
+  check(tester.pc.ch.roomVnum === 7044, '...and the server counts Tester in #7044', tester.pc.ch.roomVnum);
+  // Return to the temple for the rest of the checks.
+  await placeTester(temple);
+  check(mud.stats.refused === refusedStart, 'the server refused none of the vertical-portal or corridor steps', `${mud.stats.refused - refusedStart} refused`);
+}
+
 console.log('\nTEXT FROM THE GAME, AT A TERMINAL');
 /**
  * What the game could be made to say (a title, a note, a say, a name in an old save): a title-setting

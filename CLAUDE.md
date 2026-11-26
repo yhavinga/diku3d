@@ -819,6 +819,26 @@ choose.
   cancelled the flight ("caught on the way"): a wimpy smurf "fled" 15 times a
   minute and never left the road. `facingTarget` and `attackSlot` skip a
   fleeing mobile; `wimpy.mjs` holds it.
+- **A wandering mobile caught on the way fights where it stopped** (game.js
+  `moveMobs`), updating `slot.anchor` (for non-sentinels) when `slot.travel` is
+  cancelled by a fight. Without that, a mob walking a long corridor (`#7044` to
+  `#7043` is 58 m) still had its `anchor` over `LEASH` (26 m) behind it, turned
+  round at once to run back to the old room, crossed `BREAK` (14 m) and made
+  the standing player flee at full health for -25 exp. `stopFighting(ch, true)`
+  must clear every player and mobile fighting `ch` (fight.c `stop_fighting`),
+  not only `ch.fighting`, or the second player in a group is left fighting a
+  fled mobile and fined -25 exp; and `playerRound()` only charges a flee when
+  the player actually walked away past `BREAK`, never when standing still or
+  when the foe is dead.
+- **Headless nav has no `built.portals` and no wall colliders** (nav.js,
+  walker.mjs): vertical portal links (`dir >= 4`, 192 exits including `#3711`
+  down to the Cage Room and the Arena's `up` to `#3760`) synthesize an arch at
+  `link.side` (or a room corner when all four walls hold alleys); headless
+  `randomSpot` keeps walled rooms inside `ROOM - 2` (inside `WALL_LINE = 5.35`);
+  `walker.mjs` `spotIn` applies `w.liftAt` (not only mound lifts) and keeps
+  recalled offsets inside a walled room's walls, and walks alleys through their
+  own `alley.path` cells and exact `entryDir`/`exitDir` doorways so bent
+  corridors (`#7043 <-> #7044`, hitower, Mahn-Tor) never clip a room's wall.
 - **Who is here is your room, or within 9 m on your own floor** (interp.js
   `charsHere`, `onYourFloor`: under half a storey up or down). Flat 9 m took
   Mud School's bears from the dungeon under the arena, and `kill bear` began

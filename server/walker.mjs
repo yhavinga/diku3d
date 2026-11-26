@@ -26,7 +26,7 @@
  * it: one walk at a time, follows and flees, Merc's words for a refusal.
  */
 
-import { EX_CLOSED, EX_LOCKED } from '../src/are.js';
+import { EX_CLOSED, EX_LOCKED, REVERSE_DIR } from '../src/are.js';
 import { WALL_LINE } from './world.mjs';
 
 /** Eye height over the floor, as a page reports it (world.mjs). */
@@ -105,10 +105,18 @@ export function createStride({ link, world: w, log, heartbeatMs = HEARTBEAT_MS }
     const z = w.zoneOfVnum(vnum);
     const c = info.center;
     return {
-      zone: z.zone.id, x: c.x - z.offset + dx, y: c.y + (w.lifts.get(vnum) || 0) + EYE, z: c.z + dz,
+      zone: z.zone.id, x: c.x - z.offset + dx, y: c.y + w.liftAt(c.x + dx, c.y, c.z + dz) + EYE, z: c.z + dz,
       // Forward is (-sin yaw, -cos yaw): towards the centre, back along (dx, dz).
       yaw: Math.atan2(dx, dz),
     };
+  }
+  /** An offset inside a walled room's walls (a recall from an open street may carry dx > WALL_LINE). */
+  function safeOffset(vnum, dx = 2.5, dz = 0) {
+    const x = Number.isFinite(dx) ? dx : 2.5;
+    const z = Number.isFinite(dz) ? dz : 0;
+    if (Math.hypot(x, z) < CENTRE_CLEAR) return [2.5, 0];
+    if (w.built.rooms.get(vnum)?.walled && (Math.abs(x) > 4 || Math.abs(z) > 4)) return [2.5, 0];
+    return [x, z];
   }
 
   // What the server knows of this body, for its judge (world.mjs): its session's last believed report
@@ -186,8 +194,7 @@ export function createStride({ link, world: w, log, heartbeatMs = HEARTBEAT_MS }
   link.on('event', (e) => {
     if ((e.kind !== 'teleport' && e.kind !== 'recall') || !Number.isInteger(e.vnum)) return;
     // Put somewhere by the mud (goto, transfer, recall, a spell): stand in the new room as in the old.
-    const dx = stand?.dx ?? 2.5;
-    const dz = stand?.dz ?? 0;
+    const [dx, dz] = safeOffset(e.vnum, stand?.dx, stand?.dz);
     stand = { vnum: e.vnum, dx, dz, ...spotIn(e.vnum, dx, dz) };
     placed(stand, { jumped: true });
     putBack = e.kind;
@@ -198,7 +205,8 @@ export function createStride({ link, world: w, log, heartbeatMs = HEARTBEAT_MS }
   // A link that resumes (client.mjs never does): the server has the body in the room `enter` names.
   link.on('reconnected', (enter) => {
     if (stand && enter.room !== stand.vnum) {
-      stand = { vnum: enter.room, dx: stand.dx ?? 2.5, dz: stand.dz ?? 0, ...spotIn(enter.room, stand.dx ?? 2.5, stand.dz ?? 0) };
+      const [dx, dz] = safeOffset(enter.room, stand.dx, stand.dz);
+      stand = { vnum: enter.room, dx, dz, ...spotIn(enter.room, dx, dz) };
     }
     if (stand) placed(stand, { jumped: true });
     report();
@@ -270,12 +278,12 @@ export function createStride({ link, world: w, log, heartbeatMs = HEARTBEAT_MS }
     }
   }
 
-  /** The doorway of walled room `vnum` towards `other`, as two ground points (outward, or inward). */
-  function doorway(vnum, other, inward) {
+  /** The doorway of walled room `vnum` on wall `wall` (or towards `other`), as two ground points (outward, or inward). */
+  function doorway(vnum, other, inward, wall = -1) {
     const info = w.built.rooms.get(vnum);
     if (!info?.walled) return [];
     const sides = w.zoneOfVnum(vnum).layout.sides.get(vnum) || [];
-    const side = sides.findIndex((x, k) => k < 4 && x && (x.target?.vnum === other || x.exit?.to === other));
+    const side = wall >= 0 && wall < 4 ? wall : sides.findIndex((x, k) => k < 4 && x && (x.target?.vnum === other || x.exit?.to === other));
     if (side < 0) return [];
     const [sx, sz] = SIDE[side];
     const c = info.center;
@@ -314,8 +322,24 @@ export function createStride({ link, world: w, log, heartbeatMs = HEARTBEAT_MS }
       if (samples.length) { ({ g: at, yaw } = samples.at(-1)); ms = out.at(-1).ms; }
     };
     if (!route.portal) {
+      const z = w.zoneOfVnum(from);
+      const sides = z.layout.sides.get(from) || [];
+      const exit = w.world.rooms.get(from)?.exits[dir];
+      let alley = null;
+      for (let d = 0; d < 4; d++) {
+        const side = sides[d];
+        if (!side || side.kind !== 'alley' || !side.target || side.target.vnum !== to) continue;
+        if (!alley || side.exit === exit) alley = side.link;
+      }
+      const forward = alley && alley.from.vnum === from;
+      const outWall = alley ? (forward ? alley.entryDir : REVERSE_DIR[alley.exitDir]) : -1;
+      const inWall = alley ? (forward ? REVERSE_DIR[alley.exitDir] : alley.entryDir) : -1;
+      const y = w.built.rooms.get(from).center.y;
+      const mid = alley?.path
+        ? (forward ? alley.path : [...alley.path].reverse()).map((c) => ({ x: c.x * w.nav.CELL + z.offset, y, z: c.z * w.nav.CELL }))
+        : route.points.slice(0, -1);
       const end = offCentre(route.points.at(-1), to);
-      add(glideSamples(at, yaw, [...doorway(from, to, false), ...route.points.slice(0, -1), ...doorway(to, from, true), end]));
+      add(glideSamples(at, yaw, [...doorway(from, to, false, outWall), ...mid, ...doorway(to, from, true, inWall), end]));
       return out;
     }
     add(glideSamples(at, yaw, route.points));

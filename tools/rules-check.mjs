@@ -545,6 +545,8 @@ console.log('\nSPEC_FUNS');
   t.eye.x = beggar.pos.x + 1.2; t.eye.z = beggar.pos.z; t.game.update(0.02, t.eye, t.look);
   t.game.attackSlot(beggar);
   beggar.instance.alignment = -800;
+  // Enough HP to survive the guard's opening blow: stopFighting(beggar, true) now clears the guard too when it kills.
+  beggar.instance.hit = beggar.instance.maxHit = 200;
   let target = null;
   for (let i = 0; i < 200 && !target; i++) {
     t.game.update(0.1, t.eye, t.look);
@@ -822,6 +824,87 @@ console.log('\nALIASES, KEPT WITH THE CHARACTER');
   void aliases;
   restore(b.game.state, plain, world, POS);
   check(Object.keys(b.game.state.aliases).length === 0, 'a file with no aliases clears them');
+}
+
+// -------------------------------------------- combat: leash, group stop, flee --
+console.log('\nCOMBAT: NO FLEEING AT FULL HEALTH');
+{
+  // 1. A wandering mobile caught over LEASH (26 m) from its starting room fights where it is,
+  //    rather than sprinting back to its old anchor and making a standing player flee (-25 exp).
+  const t = fresh(3, 42);
+  t.stand(3014, 2.5, 0);
+  t.game.grace(1e9);
+  const fido = t.game.mobs.find((s) => !s.dead && !(s.proto.act & 2) && s.roomVnum === 3014);
+  const far = built.rooms.get(3005).center;
+  fido.pos = { x: t.eye.x + 2, y: t.eye.y - 1.72, z: t.eye.z };
+  fido.anchor = { ...far }; // > 30 m away, as if it wandered here along a long corridor
+  fido.travel = { from: 3005, to: 3014, door: 2, route: { points: [{ ...fido.pos }], level: 0, portal: null, to: 3014 }, run: false };
+  fido.order = { kind: 'travel', route: fido.travel.route, run: false, wait: 0 };
+  const flees = [];
+  t.game.listen((e) => { if (e.kind === 'flee') flees.push(e.text); });
+  const exp0 = t.game.state.exp;
+  t.game.attackSlot(fido);
+  fido.instance.hit = fido.instance.maxHit = 500;
+  t.game.state.hit = t.game.state.maxHit = 500;
+  t.run(8, 0.1);
+  const distAfter = Math.hypot(fido.pos.x - t.eye.x, fido.pos.z - t.eye.z);
+  check(flees.length === 0 && t.game.state.exp >= exp0 && distAfter < 5,
+    'a wandering mobile caught > LEASH from its old room fights where it is and does not force a flee',
+    `flees=${flees.length}, dist=${distAfter.toFixed(1)} m`);
+
+  // 2. Two players fighting one wimpy mobile: when the mobile flees, stopFighting(mob, true)
+  //    clears BOTH players so the second is not left fighting and fined -25 exp past BREAK.
+  const nav = createNav({ layout, built, world });
+  const mg = createGame({ world, layout, built, nav, seed: 42, server: {} });
+  const mflees = [];
+  let mobFled = false;
+  mg.listen((e) => {
+    if (e.kind === 'flee' && !e.from) mflees.push(e);
+    if (e.kind === 'flee' && e.from) mobFled = true;
+  });
+  const a = createCharacter(2); a.name = 'Rook'; a.roomVnum = 3014; a.level = 20; a.hit = a.maxHit = 500; a.wimpy = 4;
+  const b = createCharacter(0); b.name = 'Sienna'; b.roomVnum = 3014; b.level = 20; b.hit = b.maxHit = 500; b.wimpy = 5;
+  const expA = a.exp; const expB = b.exp;
+  const c14 = built.rooms.get(3014).center;
+  const pcA = mg.addPlayer(a); pcA.position = { x: c14.x + 1.5, y: c14.y + 1.72, z: c14.z };
+  const pcB = mg.addPlayer(b); pcB.position = { x: c14.x - 1.5, y: c14.y + 1.72, z: c14.z };
+  const target = mg.mobs.find((s) => !s.dead && s.roomVnum === 3014 && !(s.proto.act & 2));
+  target.pos = { x: c14.x, y: c14.y, z: c14.z };
+  target.anchor = { ...target.pos };
+  mg.withPlayer(pcA, () => mg.attackSlot(target));
+  mg.withPlayer(pcB, () => mg.attackSlot(target));
+  target.instance.act |= 128; // ACT_WIMPY
+  target.instance.maxHit = 5000;
+  for (let i = 0; i < 300 && !mobFled; i++) {
+    target.instance.hit = 2000; // keep alive under half health until coin flip flees
+    mg.tick(0.1);
+  }
+  for (let i = 0; i < 80; i++) mg.tick(0.1);
+  check(mobFled, 'the wimpy mobile fled the square');
+  check(!a.fighting && !b.fighting && mflees.length === 0 && a.exp === expA && b.exp === expB,
+    'when a mobile flees a two-player fight, both players stop fighting and neither loses 25 exp',
+    `a.fighting=${!!a.fighting}, b.fighting=${!!b.fighting}, playerFlees=${mflees.length}, exp=${a.exp}/${b.exp}`);
+
+  // 3. Standing still against a foe > BREAK in the same room does not flee; walking away past BREAK still does.
+  const t3 = fresh(3, 43);
+  t3.stand(3014, 0, 0);
+  t3.game.grace(1e9);
+  const m3 = t3.game.mobs.find((s) => !s.dead && s.roomVnum === 3014 && !(s.proto.act & 2));
+  m3.pos = { x: t3.eye.x + 18, y: t3.eye.y - 1.72, z: t3.eye.z };
+  m3.anchor = { ...m3.pos };
+  const f3 = [];
+  t3.game.listen((e) => { if (e.kind === 'flee') f3.push(e.text); });
+  t3.game.state.hit = t3.game.state.maxHit = 500;
+  t3.game.attackSlot(m3);
+  m3.instance.hit = m3.instance.maxHit = 500;
+  t3.run(4, 0.1);
+  check(f3.length === 0 && !!t3.game.state.fighting,
+    'starting a fight with a mobile > 14 m away in the same room while standing still does not flee',
+    `flees=${f3.length}`);
+  // Now actually run away > 14 m.
+  for (let i = 0; i < 40; i++) { t3.eye.x -= 0.7; t3.game.update(0.1, t3.eye, t3.look); }
+  check(f3.length === 1 && /lose 25 exps/.test(f3[0]),
+    'walking away past BREAK (14 m) still counts as fleeing (-25 exp)', f3[0]);
 }
 
 console.log(failures.length ? `\n${failures.length} check(s) failed:\n  ${failures.join('\n  ')}` : '\nall checks passed');

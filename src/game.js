@@ -1564,7 +1564,7 @@ export function createGame({
     const pc = {
       id, ch,
       position: { x: 0, y: 0, z: 0 }, facing: { x: 0, y: 0, z: -1 }, feet: { x: 0, y: 0, z: 0 },
-      invulnerable: 0, restAt: null, focusSlot: null,
+      invulnerable: 0, restAt: null, focusSlot: null, fightAt: null,
     };
     Object.defineProperty(ch, 'expToLevel', { get: () => expToLevel(ch), enumerable: true, configurable: true });
     Object.defineProperty(ch, 'ac', { get: () => getAc(ch), enumerable: true, configurable: true });
@@ -1752,14 +1752,23 @@ export function createGame({
     setFighting(ch, victim) {
       ch.fighting = victim;
       ch.position = POS.FIGHTING;
+      if (!isNpc(ch)) {
+        const pc = pcOf(ch);
+        if (pc) pc.fightAt = { ...pcFeet(pc) };
+      }
     },
-    /** fight.c: stop_fighting. `both` clears whoever was swinging back, too. */
+    /** fight.c: stop_fighting. `both` clears everyone swinging at `ch`, too. */
     stopFighting(ch, both = true) {
-      const other = ch.fighting;
-      if (both && other && other.fighting === ch) {
+      const drop = (other) => {
+        if (!other || other.fighting !== ch) return;
         other.fighting = null;
         if (other.position === POS.FIGHTING) other.position = POS.STANDING;
         updatePos(other);
+      };
+      if (both) {
+        for (const pc of players) drop(pc.ch);
+        for (const slot of mobs) if (slot.instance) drop(slot.instance);
+        drop(ch.fighting);
       }
       ch.fighting = null;
       if (ch.position === POS.FIGHTING) ch.position = POS.STANDING;
@@ -2370,7 +2379,8 @@ export function createGame({
     const there = isNpc(victim) ? (victim.slot && !victim.slot.dead ? victim.slot.pos : null)
       : (pcOf(victim) ? pcFeet(pcOf(victim)) : null);
     if (!there || victim.position === POS.DEAD) { ctx.stopFighting(mob, false); return; }
-    if (dist2(slot.pos, there) > BREAK * BREAK) { ctx.stopFighting(mob); return; }
+    const sameRoom = isNpc(victim) ? victim.slot.roomVnum === slot.roomVnum : victim.roomVnum === slot.roomVnum;
+    if (dist2(slot.pos, there) > BREAK * BREAK && !sameRoom) { ctx.stopFighting(mob); return; }
     if (dist2(slot.pos, there) > MELEE * MELEE) return;
     if (!isNpc(victim) && pcOf(victim).invulnerable > 0) return;
     // The blows land on the victim's screen when the victim is a player.
@@ -2387,10 +2397,23 @@ export function createGame({
     const foe = isNpc(mob) ? mob.slot.pos : (pcOf(mob) ? pcFeet(pcOf(mob)) : null);
     // Below zero hitpoints you are stunned, and the mud stops your swings
     // dead: IS_AWAKE is false and violence_update drops you out of the fight.
-    if (!isAwake(state)) ctx.stopFighting(state, false);
-    else if (!foe || mob.position === POS.DEAD || dist2(foe, position) > BREAK * BREAK) breakOff(true);
-    else if (!isNpc(mob) && pcOf(mob).invulnerable > 0) return;
-    else if (dist2(foe, feet()) <= MELEE * MELEE) multiHit(state, mob, undefined, ctx);
+    if (!isAwake(state) || !foe || mob.position === POS.DEAD) { ctx.stopFighting(state, false); return; }
+    const me = feet();
+    const d2 = dist2(foe, me);
+    if (d2 > BREAK * BREAK) {
+      // Only a player who actually walked away out of reach is fleeing (-25 exp):
+      // standing still while a mobile walks in across a large room or runs off is not.
+      const was = current.fightAt;
+      if (was && dist2(me, was) > 4 && d2 > dist2(foe, was)) { breakOff(true); return; }
+      const sameRoom = isNpc(mob) ? mob.slot.roomVnum === state.roomVnum : mob.roomVnum === state.roomVnum;
+      if (!sameRoom) ctx.stopFighting(state, false);
+      return;
+    }
+    if (!isNpc(mob) && pcOf(mob).invulnerable > 0) return;
+    if (d2 <= MELEE * MELEE) {
+      current.fightAt = { ...me };
+      multiHit(state, mob, undefined, ctx);
+    }
   }
 
   /**
@@ -2762,6 +2785,7 @@ export function createGame({
           slot.anchor = { ...slot.pos };
         } else if (mob && mob.fighting && !fled(slot)) {
           slot.travel = null;          // caught on the way: stand and fight
+          if (!(mob.act & ACT_SENTINEL)) slot.anchor = { ...slot.pos };
         } else {
           // A fight something else started with it (a spell, a friend's) ends: it is running.
           if (mob && mob.fighting) ctx.stopFighting(mob);

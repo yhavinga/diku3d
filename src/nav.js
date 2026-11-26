@@ -361,10 +361,12 @@ export function createNav({ layout, built, world }) {
       return sample(x + NAV_RES, z, cell.level) && sample(x - NAV_RES, z, cell.level)
         && sample(x, z + NAV_RES, cell.level) && sample(x, z - NAV_RES, cell.level);
     };
+    const walled = !geometric && built.rooms.get(vnum)?.walled;
     for (let attempt = 0; attempt < 24; attempt++) {
       const pick = t.cells[attempt < 16 || t.cells.length === 1 ? 0 : 1 + Math.floor(rand() * (t.cells.length - 1))];
-      let x = pick.x * CELL + (rand() - 0.5) * (CELL - 1);
-      let z = pick.z * CELL + (rand() - 0.5) * (CELL - 1);
+      const span = walled && pick.own ? ROOM - 2 : CELL - 1;
+      let x = pick.x * CELL + (rand() - 0.5) * span;
+      let z = pick.z * CELL + (rand() - 0.5) * span;
       if (!pick.own) {
         // The near half only: pull the sample towards this room's side.
         const ox = pick.other.x * CELL; const oz = pick.other.z * CELL;
@@ -596,16 +598,22 @@ export function createNav({ layout, built, world }) {
       return null;
     }
 
-    // An archway: walk into it and come out of the matching one, if there is
-    // one. A portal link gets its arch only in the room it was placed from;
-    // from the other end the player's compass step simply cuts, so a mobile
-    // walks toward that side of the room and fades the same way.
+    // An archway, ladder or pit: walk into it and come out at the other end.
+    // Headless (the server and the terminal gateway) `built.portals` is empty,
+    // so horizontal portals walk to the exit's wall and vertical ones to the
+    // wall the layout gave them (`link.side`) or a corner inside the room.
     const link = layout.links.find((l) => l.kind === 'portal' && l.to
       && ((l.from.vnum === from && l.to.vnum === to) || (l.from.vnum === to && l.to.vnum === from)));
-    const arch = (built.portals || []).find((p) => p.from === from && p.target === to)
-      || (link && dir < 4 ? {
-        x: a.x * CELL + DIR_STEP[dir][0] * (ROOM / 2 - 1), z: a.z * CELL + DIR_STEP[dir][2] * (ROOM / 2 - 1),
-      } : null);
+    let arch = (built.portals || []).find((p) => p.from === from && p.target === to);
+    if (!arch && link) {
+      if (dir < 4) {
+        arch = { x: a.x * CELL + DIR_STEP[dir][0] * (ROOM / 2 - 1), z: a.z * CELL + DIR_STEP[dir][2] * (ROOM / 2 - 1) };
+      } else if (link.from.vnum === from && Number.isInteger(link.side) && link.side >= 0 && link.side < 4) {
+        arch = { x: a.x * CELL + DIR_STEP[link.side][0] * (ROOM / 2 - 1), z: a.z * CELL + DIR_STEP[link.side][2] * (ROOM / 2 - 1) };
+      } else {
+        arch = { x: a.x * CELL + 2.5, z: a.z * CELL + 2.5 };
+      }
+    }
     if (arch) {
       // A doorway at the head of a flight of steps (build.js `climb`) is
       // walked to by its foot: the landing is no ground a mobile paths on.
