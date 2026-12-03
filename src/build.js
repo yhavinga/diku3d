@@ -369,10 +369,19 @@ const WINTER_TAGS = { stonewall: 'frostwall', timber: 'frosttimber', rooftile: '
  * second answer in every builder.
  */
 const WINTER = {
-  cobble: 'snowcobble', grass: 'snow', dirt: 'trodden', gravel: 'trodden', sand: 'snow',
+  cobble: 'snowcobble', sbcobble: 'snowcobble', grass: 'snow', dirt: 'trodden', gravel: 'trodden', sand: 'snow',
+  flagstone: 'snow', sbflagstone: 'snow',
   rock: 'snowrock', crag: 'snowrock', stonewall: 'frostwall', timber: 'frosttimber',
   rooftile: 'snowroof', thatch: 'snowthatch',
 };
+
+/** Midgaard's ceremonial squares (Temple Square, Market Square, Common Square): flagged rather than cobbled. */
+const SB_FLAGGED_ROOMS = new Set([3005, 3014, 3025]);
+/** Smooth world-space tonal drift across Midgaard's outdoor paving (continuous across cells, zero tiling bands). */
+const sbPaveTone = (x, _y, z) => 0.90 + 0.10 * (Math.sin(x * 0.11 + Math.cos(z * 0.09) * 1.4) * 0.55 + Math.cos(z * 0.13 - x * 0.07) * 0.45);
+/** True when `spot` or any orthogonal neighbour belongs to Midgaard's street footprint. */
+const midgaardNear = (spot) => footedHere(spot)
+  || DIR_STEP.some(([dx, , dz]) => footedHere({ level: spot.level, x: spot.x + dx, z: spot.z + dz }));
 
 class Batcher {
   constructor(materials) {
@@ -2542,9 +2551,11 @@ function buildRiver({ plan, layout, rooms, batcher, instances, chunkOf, addColli
         rails.push(rect(a, outerA[0], outerA[1], -W / 2, HALF), rect(a, innerA[0], innerA[1], W / 2, HALF));
         rails.push(rect(b, outerB[0], outerB[1], -W / 2 + PARAPET_T, HALF), rect(b, innerB[0], innerB[1], W / 2 - PARAPET_T, HALF));
       }
+      const riverCobble = sbRows && !underground(y0) && footedHere(c) ? 'sbcobble' : 'cobble';
+      const riverAo = riverCobble === 'sbcobble' ? sbPaveTone : null;
       for (const r of strips) {
         const w = r.x1 - r.x0; const d = r.z1 - r.z0;
-        batcher.add(plane(w, d, 3), 'cobble', place((r.x0 + r.x1) / 2, y0, (r.z0 + r.z1) / 2), { chunk });
+        batcher.add(plane(w, d, 3), riverCobble, place((r.x0 + r.x1) / 2, y0, (r.z0 + r.z1) / 2), { chunk, ao: riverAo });
         solid(r, y0 - DECK_T, y0 - 0.01, 'stonewall', { collide: false });
         addPlatform(r.x0, r.x1, r.z0, r.z1, y0);
       }
@@ -2568,8 +2579,10 @@ function buildRiver({ plan, layout, rooms, batcher, instances, chunkOf, addColli
       geo.dispose();
       const deck = rect(along, -DECK_W / 2, DECK_W / 2, -HALF, HALF);
       const info = rooms.get(c.under);
-      const floor = info?.materials?.floor || 'cobble';
-      batcher.add(plane(deck.x1 - deck.x0, deck.z1 - deck.z0, 3), floor, place((deck.x0 + deck.x1) / 2, y0, (deck.z0 + deck.z1) / 2), { chunk });
+      const floor = info?.materials?.floor || (sbRows && !underground(y0) && footedHere(c) ? 'sbcobble' : 'cobble');
+      batcher.add(plane(deck.x1 - deck.x0, deck.z1 - deck.z0, 3), floor, place((deck.x0 + deck.x1) / 2, y0, (deck.z0 + deck.z1) / 2), {
+        chunk, ao: (floor === 'sbcobble' || floor === 'sbflagstone') ? sbPaveTone : null,
+      });
       addPlatform(deck.x0, deck.x1, deck.z0, deck.z1, y0);
       for (const [r0, r1] of [[-DECK_W / 2, -DECK_W / 2 + PARAPET_T], [DECK_W / 2 - PARAPET_T, DECK_W / 2]]) {
         const r = rect(along, r0, r1, -HALF, HALF);
@@ -2619,7 +2632,10 @@ function buildRiver({ plan, layout, rooms, batcher, instances, chunkOf, addColli
       const d = c.stair;
       const b1 = HALF - QUAY_T; const b0 = b1 - LANDING_D;
       const landing = rect(d, -LANDING_W / 2, LANDING_W / 2, b0, b1);
-      batcher.add(plane(landing.x1 - landing.x0, landing.z1 - landing.z0, 2), 'cobble', place((landing.x0 + landing.x1) / 2, y0, (landing.z0 + landing.z1) / 2), { chunk });
+      const landCobble = sbRows && !underground(y0) && footedHere(c) ? 'sbcobble' : 'cobble';
+      batcher.add(plane(landing.x1 - landing.x0, landing.z1 - landing.z0, 2), landCobble, place((landing.x0 + landing.x1) / 2, y0, (landing.z0 + landing.z1) / 2), {
+        chunk, ao: landCobble === 'sbcobble' ? sbPaveTone : null,
+      });
       solid(landing, bed, y0 - 0.01, 'stonewall', { collide: false });
       addPlatform(landing.x0, landing.x1, landing.z0, landing.z1, y0);
       // Which way along the quay the flight goes down: towards `d + 1`.
@@ -3064,8 +3080,9 @@ function buildCrossings({ plan, batcher, instances, chunkOf, addCollider, addPla
     // The desert's crossings are its own sandstone: the way under runs
     // through a cut in an outcrop, the way over on the rock above it.
     const desert = c.streets.every((s) => isEastern(s.link.from.room) && isEastern(s.link.to.room));
-    const stone = desert ? 'cliff' : 'stonewall';
-    const paving = desert ? 'sand' : 'cobble';
+    const sbCross = sbRows && !underground(y0) && !desert && footedHere(c);
+    const stone = desert ? 'cliff' : sbCross ? 'sboldstone' : 'stonewall';
+    const paving = desert ? 'sand' : sbCross ? 'sbcobble' : 'cobble';
     // A rect against side `d`: `a0..a1` along that side, `b0..b1` in from the centre towards it.
     const rect = (d, a0, a1, b0, b1) => {
       const [dx, , dz] = DIR_STEP[d];
@@ -3142,8 +3159,9 @@ function buildCrossings({ plan, batcher, instances, chunkOf, addCollider, addPla
     };
     if (!c.river) {
       const source = c.streets.map((s) => (isOpenAir(s.link.from.room) ? s.link.from.room : s.link.to.room))[0];
-      const floor = desert ? 'sand' : pickMaterials(source, source.area, true).floor;
-      batcher.add(plane(CELL, CELL, 6), floor, place(px, y0, pz), { chunk });
+      let floor = desert ? 'sand' : pickMaterials(source, source.area, true).floor;
+      if (sbCross && floor === 'cobble') floor = 'sbcobble';
+      batcher.add(plane(CELL, CELL, 6), floor, place(px, y0, pz), { chunk, ao: floor === 'sbcobble' ? sbPaveTone : null });
       batcher.add(box(CELL, SLAB, CELL), floor, place(px, y0 - SLAB / 2 - 0.01, pz), { chunk });
       addPlatform(px - HALF, px + HALF, pz - HALF, pz + HALF, y0);
       if (groundAt) groundAt.set(cellKey(c.level, c.x, c.z), floor);
@@ -4385,6 +4403,9 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
     // park room asks that same function for its surface -- and the paving
     // between two park cells is the path the mud says runs through them.
     if (isPark(room)) mats.floor = 'grass';
+    if (sbRows && room.areaFile === 'midgaard.are' && cell.level >= 0 && mats.floor === 'cobble') {
+      mats.floor = SB_FLAGGED_ROOMS.has(room.vnum) ? 'sbflagstone' : 'sbcobble';
+    }
     const sides = layout.sides.get(cell.vnum);
     const roomHoles = holes.get(cell.vnum) || [];
 
@@ -5652,8 +5673,11 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
       }
       if (wild.length) {
         const key = cellKey(spot.level, spot.x, spot.z);
-        groundAt.set(key, 'cobble');
-        batcher.add(plane(CELL, CELL, 3), 'cobble', place(pos.x, pos.y, pos.z), { chunk: chunkOf(spot) });
+        const wallCobble = sbRows && !underground(pos.y) && midgaardNear(spot) ? 'sbcobble' : 'cobble';
+        groundAt.set(key, wallCobble);
+        batcher.add(plane(CELL, CELL, 3), wallCobble, place(pos.x, pos.y, pos.z), {
+          chunk: chunkOf(spot), ao: wallCobble === 'sbcobble' ? sbPaveTone : null,
+        });
         for (const dir of wild) townWalls.push({ spot, pos, dir });
         continue;
       }
@@ -5686,9 +5710,11 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
         if (score > best) { best = score; sbFace = dir; }
       }
     }
+    const sbGround = sbFace >= 0 || (sbRows && spot.house && !spot.hood && !underground(pos.y) && midgaardNear(spot));
     if (sbFace >= 0) spot.sb = true;
+    if (sbGround && paved === 'cobble') groundAt.set(cellKey(spot.level, spot.x, spot.z), 'sbcobble');
     buildFiller({
-      batcher, instances, model, faceRot: faces < 0 ? null : FACE_ROT[faces], sbFace,
+      batcher, instances, model, faceRot: faces < 0 ? null : FACE_ROT[faces], sbFace, sbGround,
       chunk: chunkOf(spot),
       sector: spot.east ? SECTOR.DESERT : spot.sector, bog: spot.bog, shire: spot.shire, x: pos.x, y: pos.y, z: pos.z,
       seed: hash3(spot.x, spot.z, spot.level, 17), addCollider, lights, decor,
@@ -5712,8 +5738,6 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
     }
   }
   const walled = new Set(townWalls.map(({ spot, dir }) => `${cellKey(spot.level, spot.x, spot.z)}|${dir}`));
-  const midgaardNear = (spot) => footedHere(spot)
-    || DIR_STEP.some(([dx, , dz]) => footedHere({ level: spot.level, x: spot.x + dx, z: spot.z + dz }));
   for (const { spot, pos, dir } of townWalls) {
     const [dx, , dz] = DIR_STEP[dir];
     const chunk = chunkOf(spot);
@@ -6314,7 +6338,8 @@ function buildFloor({ batcher, chunk, material, x, y, z, half, holes, addPlatfor
           // at 0.55 against 1.0 and the join is a razor-straight rectangle on the
           // ground, parallel to the world axes. That is the level editor showing
           // through, and GTAO does the job properly anyway.
-          chunk, ao: (slab && shade) ? floorAo(x, z, half, half) : null,
+          chunk, ao: (slab && shade) ? floorAo(x, z, half, half)
+            : (!shade && (material === 'sbcobble' || material === 'sbflagstone')) ? sbPaveTone : null,
         });
     }
     const cx = x + (b.x0 + b.x1) / 2; const cz = z + (b.z0 + b.z1) / 2;
@@ -9707,8 +9732,11 @@ function buildTownEdge({ edge, spot, pos, batcher, instances, model, chunk, addC
   }
   if (edge.kind === 'wall') {
     if (!instances || !instances.library.get('city_wall')) return false;
-    groundAt.set(key, 'cobble');
-    batcher.add(plane(CELL, CELL, 3), 'cobble', place(x, y, z), { chunk });
+    const wallCobble = sbRows && !underground(y) && midgaardNear(spot) ? 'sbcobble' : 'cobble';
+    groundAt.set(key, wallCobble);
+    batcher.add(plane(CELL, CELL, 3), wallCobble, place(x, y, z), {
+      chunk, ao: wallCobble === 'sbcobble' ? sbPaveTone : null,
+    });
     townWalls.push({ spot, pos, dir: edge.dir });
     return true;
   }
@@ -9889,7 +9917,7 @@ function buildGrandGate({ grand, instances, chunk, pos, dir, side, layout, cell,
  * is.
  */
 const SOFT_GROUND = new Set(['grass', 'dirt', 'peat', 'sand']);
-const HARD_GROUND = new Set(['cobble', 'flagstone']);
+const HARD_GROUND = new Set(['cobble', 'sbcobble', 'flagstone', 'sbflagstone']);
 /** Clear of the floor it lies on, and far under anything standing on it. */
 const VERGE_LIFT = 0.02;
 /** Patches per 13 m edge, and how big each one runs. */
@@ -10456,6 +10484,12 @@ function buildAlley({ batcher, instances = null, link, worldOf, chunkOf, addColl
   batcher.indoor = enclosed;
   const source = isOpenAir(link.from.room) ? link.from.room : link.to.room;
   const mats = pickMaterials(source, source.area, true);
+  const level = link.from.level;
+  if (sbRows && !enclosed && level >= 0 && source.areaFile === 'midgaard.are' && mats.floor === 'cobble') {
+    const flaggedLink = (SB_FLAGGED_ROOMS.has(link.from.vnum) || link.from.vnum === 3001)
+      && (SB_FLAGGED_ROOMS.has(link.to.vnum) || link.to.vnum === 3001);
+    mats.floor = flaggedLink ? 'sbflagstone' : 'sbcobble';
+  }
   const bog = isBog(source);
   // A river is a chain of water rooms with a routed cell between each pair, and
   // only the rooms ever got a water surface -- so midstream showed the raw
@@ -10466,7 +10500,6 @@ function buildAlley({ batcher, instances = null, link, worldOf, chunkOf, addColl
   // water in peat rather than a reach of river.
   const midstream = !isDeep(source) && isWater(link.from.room) && isWater(link.to.room)
     && !isBog(link.from.room) && !isBog(link.to.room);
-  const level = link.from.level;
   // Between two rooms on the same mound, the corridor is up on it too.
   const y = level * LEVEL_H + lift;
   const chain = [link.from, ...link.path, link.to];
@@ -10536,7 +10569,10 @@ function buildAlley({ batcher, instances = null, link, worldOf, chunkOf, addColl
       continue;
     }
     batcher.add(plane(CELL, CELL, 6), passage ? 'grass' : mats.floor, place(pos.x, y, pos.z), {
-      chunk, ao: enclosed && !passage ? floorAo(pos.x, pos.z, HALF, HALF) : null, indoor: passage ? false : batcher.indoor,
+      chunk,
+      ao: enclosed && !passage ? floorAo(pos.x, pos.z, HALF, HALF)
+        : (!enclosed && !passage && (mats.floor === 'sbcobble' || mats.floor === 'sbflagstone')) ? sbPaveTone : null,
+      indoor: passage ? false : batcher.indoor,
     });
     batcher.add(box(CELL, SLAB, CELL), mats.floor, place(pos.x, y - SLAB / 2 - 0.01, pos.z), { chunk });
     addPlatform(pos.x - HALF, pos.x + HALF, pos.z - HALF, pos.z + HALF, y);
@@ -10710,7 +10746,9 @@ function buildRampCell({ batcher, chunk, inc, floor, addPlatform, groundY }) {
     const x = p.getX(i) + cx; const z = p.getZ(i) + cz;
     p.setXYZ(i, x, cp.slope.top0 + cp.slope.ax * (x - x0) + cp.slope.az * (z - z0), z);
   }
-  batcher.add(geo, floor, _ident, { chunk });
+  batcher.add(geo, floor, _ident, {
+    chunk, ao: (floor === 'sbcobble' || floor === 'sbflagstone') ? sbPaveTone : null,
+  });
   geo.dispose();
   const plat = addPlatform(x0, x1, z0, z1, cp.top);
   plat.slope = cp.slope;
@@ -15730,7 +15768,7 @@ const FILLER_GROUND = {
 };
 
 /** Scenery for an empty cell: houses along a street, trees along a path. */
-function buildFiller({ batcher, instances, model, faceRot, sbFace = -1, chunk, sector, bog, shire, x, y, z, seed, addCollider, lights, decor, walled = [], bare = false, off = false, winter = null }) {
+function buildFiller({ batcher, instances, model, faceRot, sbFace = -1, sbGround = false, chunk, sector, bog, shire, x, y, z, seed, addCollider, lights, decor, walled = [], bare = false, off = false, winter = null }) {
   const GROUND = FILLER_GROUND;
   // A bog is what its rooms say, and so is everything between them. Half the
   // Old Marsh is sectored MOUNTAIN, and taken at its word that put an
@@ -15760,11 +15798,15 @@ function buildFiller({ batcher, instances, model, faceRot, sbFace = -1, chunk, s
     }
     return;
   }
-  const ground = shire && sector === SECTOR.CITY ? 'grass' : GROUND[sector];
+  const ground = shire && sector === SECTOR.CITY ? 'grass'
+    : ((sbFace >= 0 || sbGround) && GROUND[sector] === 'cobble' ? 'sbcobble' : GROUND[sector]);
   if (ground && !off && winter && !bare && ground === 'grass') {
     groundTiles({ batcher, chunk, field: winter, x0: x - HALF, x1: x + HALF, z0: z - HALF, z1: z + HALF, y });
   } else if (ground && !off) {
-    batcher.add(plane(CELL, CELL, 3), bare ? 'snow' : ground, place(x, y, z), { chunk });
+    const gMat = bare ? 'snow' : ground;
+    batcher.add(plane(CELL, CELL, 3), gMat, place(x, y, z), {
+      chunk, ao: gMat === 'sbcobble' ? sbPaveTone : null,
+    });
   }
 
   switch (sector) {

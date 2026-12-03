@@ -129,7 +129,7 @@ const RING_FROM = 9;
  * Paving and earth throw dust; water, snow, peat, boards, marble and turf do
  * not. Out of doors only, read off the floor recipe build.js gave the room.
  */
-const DUSTY = new Set(['cobble', 'flagstone', 'dirt', 'sand', 'rock', 'ash']);
+const DUSTY = new Set(['cobble', 'sbcobble', 'flagstone', 'sbflagstone', 'dirt', 'sand', 'rock', 'ash']);
 /** Flying (the spell), the body rides this high over its feet, bobbing. */
 const HOVER = 0.32;
 /**

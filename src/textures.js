@@ -1269,6 +1269,187 @@ const SURFACES = {
     s.metal = 0.16 + tarnish * 0.35;
   },
 
+  /**
+   * Storybook coursed European granite setts (Midgaard streets & lanes):
+   * 18x15 variable-width stones in gently wandering lines, rounded shoulders
+   * and worn crowns over earthy sand/dirt joints with sparse damp moss.
+   */
+  sbcobble(u, v, s) {
+    const sstep = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+    const rows = 18; const cols = 15;
+    const wy = (fbm(u * 2, v * 2, 2, 1601, 2) - 0.5) * 0.015;
+    const wx = (fbm(u * 2, v * 2, 2, 1607, 2) - 0.5) * 0.018;
+    const gy = ((((v + wy) % 1) + 1) % 1) * rows;
+    const r0 = Math.floor(gy) % rows;
+    const fy0 = gy - Math.floor(gy);
+    const rSeam = (r) => (hash2(0, ((r % rows) + rows) % rows, rows, 1609) - 0.5) * 0.24;
+    const rB = rSeam(r0); const rT = rSeam(r0 + 1);
+    let row = r0; let fy;
+    if (fy0 < rB) {
+      row = (r0 - 1 + rows) % rows;
+      const a = rSeam(row); const b = 1 + rB;
+      fy = (fy0 + 1 - a) / (b - a);
+    } else if (fy0 > 1 + rT) {
+      row = (r0 + 1) % rows;
+      const a = rT; const b = 1 + rSeam(row + 1);
+      fy = (fy0 - 1 - a) / (b - a);
+    } else {
+      fy = (fy0 - rB) / (1 + rT - rB);
+    }
+    const rowShift = (row % 2) * 0.5 + (hash2(0, row, rows, 1613) - 0.5) * 0.45;
+    const gx = ((((u + wx) * cols + rowShift) % cols) + cols) % cols;
+    const c0 = Math.floor(gx);
+    const fx = gx - c0;
+    const seam = (c) => (hash2(((c % cols) + cols) % cols, row, cols, 1619) - 0.5) * 0.30;
+    const sL = seam(c0); const sR = seam(c0 + 1);
+    let col = c0; let ux;
+    if (fx < sL) {
+      col = (c0 - 1 + cols) % cols;
+      const a = seam(col); const b = 1 + sL;
+      ux = (fx + 1 - a) / (b - a);
+    } else if (fx > 1 + sR) {
+      col = (c0 + 1) % cols;
+      const a = sR; const b = 1 + seam(col + 1);
+      ux = (fx - 1 - a) / (b - a);
+    } else {
+      ux = (fx - sL) / (1 + sR - sL);
+    }
+    const id = hash2(col, row, cols, 1657);
+    const id2 = hash2(col, row, cols, 1663);
+    const id3 = hash2(col, row, cols, 1667);
+    const padX = 0.052 + id2 * 0.026;
+    const padY = 0.056 + id3 * 0.028;
+    const rC = 0.20;
+    const rx = Math.abs(ux - 0.5) - (0.5 - padX - rC);
+    const ry = Math.abs(fy - 0.5) - (0.5 - padY - rC);
+    const wob = (fbm(u * 22, v * 22, 22, 1621, 2) - 0.5) * 0.062;
+    const dIn = rC - (Math.hypot(Math.max(0, rx), Math.max(0, ry)) + Math.min(0, Math.max(rx, ry))) + wob;
+
+    const sh = sstep(0.0, 0.14, dIn);
+    const t = clamp01(dIn / 0.36);
+    const dome = 1 - (1 - t) * (1 - t);
+    const worn = sstep(0.5, 1.0, sh) * sstep(0.18, 0.72, t);
+    const grain = fbm(u * 26, v * 26, 26, 1669, 3);
+    const fleck = fbm(u * 48, v * 48, 48, 1693, 2);
+    const proud = 0.62 + id2 * 0.09;
+    const tilt = ((id3 - 0.5) * (ux - 0.5) + (((id * 5.7) % 1) - 0.5) * (fy - 0.5)) * 0.05;
+    const stoneH = 0.36 + (proud - 0.36) * (0.72 * sh + 0.28 * dome * sh) + tilt * sh + (grain - 0.5) * 0.022 * (1 - 0.45 * worn) * sh;
+    const dirtH = 0.41 + (grain - 0.5) * 0.02;
+    const mossZone = sstep(0.56, 0.76, fbm(u * 3, v * 3, 3, 1697, 2));
+    const moss = mossZone * sstep(0.06, -0.02, stoneH - dirtH) * clamp01(0.65 + (fleck - 0.5) * 0.7);
+    const h = Math.max(stoneH, dirtH + moss * 0.025);
+
+    // Storybook granite/porphyry family: cohesive warm grey-brown differing mostly in value.
+    const pal = [0x8a8782, 0x7b7873, 0x96918a, 0x8d8271, 0x7f7466, 0x6f7074, 0x80695c, 0xa39c90, 0x62605c];
+    let st = rgb(pal[Math.floor(id * pal.length)]);
+    const val = (0.93 + id2 * 0.14) * (1 + (grain - 0.5) * 0.07) * (1 + worn * 0.06);
+    st = [st[0] * val, st[1] * val, st[2] * val];
+    // Subtle dark mica / pale feldspar granite specks.
+    const mica = clamp01((0.32 - fleck) * 2.4) * (0.3 + id3 * 0.5);
+    st = [st[0] * (1 - mica * 0.35), st[1] * (1 - mica * 0.35), st[2] * (1 - mica * 0.35)];
+    const dirtCol = mix(rgb(0x4f4539), rgb(0x756959), clamp01(0.4 + grain * 0.45));
+    const grime = sstep(0.08, 0.005, stoneH - dirtH);
+    let c = mix(st, dirtCol, grime * 0.72);
+    if (stoneH <= dirtH) c = dirtCol;
+    const mossCol = mix(rgb(0x3f4a22), rgb(0x636f36), clamp01(fleck));
+    c = mix(c, mossCol, clamp01(moss * 0.85));
+    // Soft crevice darkening in the recesses.
+    const ao = 0.86 + 0.14 * sstep(0.38, 0.64, h);
+    s.color = [c[0] * ao, c[1] * ao, c[2] * ao];
+    s.height = h;
+    const baseRough = stoneH > dirtH ? 0.74 + (1 - worn) * 0.12 + (grain - 0.5) * 0.04 : 0.94;
+    s.rough = clamp01(baseRough + moss * (0.93 - baseRough));
+  },
+
+  /**
+   * Storybook staggered sandstone flagstones (Midgaard public squares & steps):
+   * 5x4 large irregular slabs (42-75 cm), occasional clipped corners, riven
+   * bedding terraces, warm sandstone tones and narrow sandy joints.
+   */
+  sbflagstone(u, v, s) {
+    const sstep = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+    const rows = 5; const cols = 4;
+    const wy = (fbm(u * 2, v * 2, 2, 1709, 2) - 0.5) * 0.009;
+    const wx = (fbm(u * 2, v * 2, 2, 1721, 2) - 0.5) * 0.009;
+    const gy = ((((v + wy) % 1) + 1) % 1) * rows;
+    const row = Math.floor(gy) % rows;
+    const fy = gy - Math.floor(gy);
+    const rowShift = (row % 2) * 0.48 + (hash2(0, row, rows, 1723) - 0.5) * 0.25;
+    const gx = ((((u + wx) * cols + rowShift) % cols) + cols) % cols;
+    const c0 = Math.floor(gx);
+    const fx = gx - c0;
+    const seam = (c) => (hash2(((c % cols) + cols) % cols, row, cols, 1733) - 0.5) * 0.28;
+    const sL = seam(c0); const sR = seam(c0 + 1);
+    let col = c0; let ux;
+    if (fx < sL) {
+      col = (c0 - 1 + cols) % cols;
+      const a = seam(col); const b = 1 + sL;
+      ux = (fx + 1 - a) / (b - a);
+    } else if (fx > 1 + sR) {
+      col = (c0 + 1) % cols;
+      const a = sR; const b = 1 + seam(col + 1);
+      ux = (fx - 1 - a) / (b - a);
+    } else {
+      ux = (fx - sL) / (1 + sR - sL);
+    }
+    const id = hash2(col, row, cols, 1741);
+    const id2 = hash2(col, row, cols, 1747);
+    const id3 = hash2(col, row, cols, 1753);
+    const padX = 0.017 + id2 * 0.006;
+    const padY = 0.021 + id3 * 0.007;
+    const rC = 0.032;
+    const rx = Math.abs(ux - 0.5) - (0.5 - padX - rC);
+    const ry = Math.abs(fy - 0.5) - (0.5 - padY - rC);
+    const wob = (fbm(u * 16, v * 16, 16, 1759, 3) - 0.5) * 0.012;
+    let dIn = rC - (Math.hypot(Math.max(0, rx), Math.max(0, ry)) + Math.min(0, Math.max(rx, ry))) + wob;
+    // Occasional mason-clipped corner (30% of flags).
+    if (id2 < 0.30) {
+      const sx = id3 < 0.5 ? -1 : 1;
+      const sy = ((id * 7.3) % 1) < 0.5 ? -1 : 1;
+      const cut = 0.14 + id * 0.08;
+      const diag = ((0.5 - sx * (ux - 0.5)) + (0.5 - sy * (fy - 0.5)) - cut) * 0.7071;
+      dIn = Math.min(dIn, diag);
+    }
+
+    const sh = sstep(0.0, 0.055, dIn);
+    const polish = sstep(0.06, 0.36, dIn);
+    const relief = fbm(u * 14, v * 14, 14, 1777, 4);
+    const fine = fbm(u * 36, v * 36, 36, 1783, 2);
+    // Riven sandstone bedding terraces + wavy iron figure.
+    const lay = fbm(u * 4, v * 4, 4, 1787, 3) * 3.2 + id * 5;
+    const fr = lay - Math.floor(lay);
+    const terrace = (Math.floor(lay) + sstep(0.42, 0.58, fr + (relief - 0.5) * 0.15)) % 3;
+    const bang = id3 * Math.PI;
+    const fig = Math.sin(((Math.cos(bang) * ux + Math.sin(bang) * fy) * 4.5 + fbm(u * 6, v * 6, 6, 1789, 2) * 2.2) * Math.PI * 2);
+
+    const faceH = 0.62 + (id2 - 0.5) * 0.03 + (terrace - 1.2) * 0.012 * id3 + (relief - 0.5) * 0.025 * (1 - 0.4 * polish);
+    const stoneH = 0.46 + (faceH - 0.46) * sh;
+    const fillH = 0.50 + (fine - 0.5) * 0.016;
+    const mossZone = sstep(0.62, 0.80, fbm(u * 3, v * 3, 3, 1801, 2));
+    const inJoint = dIn <= 0.012 || stoneH < fillH;
+    const moss = inJoint ? mossZone * clamp01(0.6 + (fine - 0.5) * 0.7) : 0;
+    const h = Math.max(stoneH, fillH + moss * 0.02);
+
+    const pal = [0xb2a283, 0xa29377, 0xbeae90, 0x998d76, 0xad9a86, 0xa89a84, 0x8f8572];
+    let st = rgb(pal[Math.floor(id * pal.length)]);
+    const val = (0.94 + id2 * 0.12) * (1 + (relief - 0.5) * 0.11) * (1 + (terrace - 1.2) * 0.025) * (1 + polish * 0.035);
+    st = [st[0] * val, st[1] * val, st[2] * val];
+    // Warm ochre iron bedding bands on half the slabs.
+    if (id3 > 0.5) st = mix(st, rgb(0xa8713f), 0.075 * sstep(0.45, 1.0, fig));
+    // Soft edge bevel shadow.
+    const edgeShade = 1 - 0.13 * sstep(0.04, 0.0, dIn);
+    st = [st[0] * edgeShade, st[1] * edgeShade, st[2] * edgeShade];
+    const fillCol = mix(rgb(0x4e4438), rgb(0x7c6f5c), clamp01(0.42 + fine * 0.4));
+    let c = stoneH > fillH ? mix(st, fillCol, 0.5 * sstep(0.035, 0.004, stoneH - fillH)) : fillCol;
+    const mossCol = mix(rgb(0x3f4a22), rgb(0x636f36), clamp01(fine));
+    c = mix(c, mossCol, clamp01(moss * 0.8));
+    const ao = 0.88 + 0.12 * sstep(0.48, 0.62, h);
+    s.color = [c[0] * ao, c[1] * ao, c[2] * ao];
+    s.height = h;
+    const baseRough = stoneH > fillH ? 0.82 - polish * 0.08 + (relief - 0.5) * 0.04 : 0.94;
+    s.rough = clamp01(baseRough + moss * (0.93 - baseRough));
+  },
+
   thatch(u, v, s) {
     const streak = fbm(u * 14, v * 90, 14, 101, 4);
     const rows = clamp01(Math.abs(Math.sin(v * Math.PI * 7)) * 1.2);
@@ -3153,6 +3334,8 @@ const RECIPES = {
   sbshakes: { surface: 'sbshakes', scale: 2.4, normalScale: 1.0, env: 0.75, wet: 0.2, detail: 0.5 },
   sboldstone: { surface: 'sboldstone', scale: 4.0, normalScale: 0.55, env: 0.85, wet: 0, detail: 0.4 },
   sbcopper: { surface: 'sbcopper', scale: 2.4, normalScale: 0.45, env: 1.15, wet: 0, detail: 0.3 },
+  sbcobble: { surface: 'sbcobble', scale: 2.5, normalScale: 0.62, env: 0.80, wet: 0.18, detail: 0.35 },
+  sbflagstone: { surface: 'sbflagstone', scale: 2.5, normalScale: 0.50, env: 0.78, wet: 0.14, detail: 0.32 },
 };
 
 // --------------------------------------------------------------- decals ----

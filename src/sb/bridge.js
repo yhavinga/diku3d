@@ -38,8 +38,8 @@ export const SURFACE = {
   oldstone: { name: 'sboldstone', gain: 1.08, piece: 0.05 },
   ashlar: { name: 'dressing', gain: 1.0, piece: 0.06 },
   brick: { name: 'firebrick', gain: 1.0, piece: 0.06 },
-  cobble: { name: 'cobble', gain: 1.0, piece: 0 },
-  flagstone: { name: 'flagstone', gain: 1.0, piece: 0.08 },
+  cobble: { name: 'sbcobble', gain: 1.0, piece: 0 },
+  flagstone: { name: 'sbflagstone', gain: 1.0, piece: 0.06 },
   claytile: { name: 'rooftile', gain: 1.0, piece: 0.05 },
   shakes: { name: 'sbshakes', gain: 1.0, piece: 0.08 },
   slate: { name: 'sbslate', gain: 1.0, piece: 0.06 },
@@ -67,6 +67,8 @@ const STANDIN = {
   sbslate: { name: 'rooftile', tint: [0.42, 0.46, 0.52] },
   sboldstone: { name: 'dressing', tint: [1.05, 1.03, 0.98] },
   sbcopper: { name: 'bronze', tint: [0.95, 1.15, 1.05] },
+  sbcobble: { name: 'cobble', tint: [1.0, 0.98, 0.95] },
+  sbflagstone: { name: 'flagstone', tint: [1.05, 1.02, 0.96] },
 };
 
 const warned = new Set();

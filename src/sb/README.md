@@ -18,7 +18,7 @@ Own files:
   are left out.
 - `bridge.js` — `flushToBatcher(world, batcher, chunk)`: storybook material
   names -> diku3d recipes (`SURFACE`, including `sboldstone`, `sbcopper`,
-  `sbslate`, `sbshakes` in `src/textures.js`), colour = vertex colour × aux.x
+  `sbslate`, `sbshakes`, `sbcobble`, `sbflagstone` in `src/textures.js`), colour = vertex colour × aux.x
   (AO) × per-piece tone (aux.y) × gain; UVs (metres) × recipe uvScale; cloth
   drawn twice (two-sided); `window` -> `sbglass`, `festoon` and `world.flames`
   meshes -> `sbfestoon` keeping aux.zw as attribute `aSb`.

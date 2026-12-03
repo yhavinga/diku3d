@@ -222,7 +222,9 @@ export class Audio {
     }
     const table = {
       cobble: { frequency: 900, q: 1.6, decay: 0.1 },
+      sbcobble: { frequency: 900, q: 1.6, decay: 0.1 },
       flagstone: { frequency: 750, q: 1.4, decay: 0.13 },
+      sbflagstone: { frequency: 750, q: 1.4, decay: 0.13 },
       marble: { frequency: 1400, q: 2.4, decay: 0.16 },
       planks: { frequency: 380, q: 1.1, decay: 0.15 },
       grass: { frequency: 2600, q: 0.7, decay: 0.09 },

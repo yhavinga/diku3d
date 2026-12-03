@@ -21,7 +21,7 @@ const INDOORS = 8;
 
 /** build.js floor material -> the surface a footstep clip is recorded on. */
 export const SURFACE = {
-  cobble: 'stone', brokencobble: 'stone', flagstone: 'stone', marble: 'stone', rock: 'stone',
+  cobble: 'stone', sbcobble: 'stone', brokencobble: 'stone', flagstone: 'stone', sbflagstone: 'stone', marble: 'stone', rock: 'stone',
   cliff: 'stone', cavefloor: 'stone', sewerflag: 'stone',
   planks: 'wood',
   dirt: 'dirt', wasteground: 'dirt', ash: 'dirt',

@@ -3087,3 +3087,16 @@ Northwest look, an independent judge round, and the repairs it demanded.
   19,774,172 walkable steps across `home` (`none refused`) and 0/640
   third-person camera-inside-geometry poses across `#3001`, `#3006`, `#3014`,
   and `#3049`.
+- **Daylight cobble sparkle came from Voronoi cliffs + dry-day wetness.**
+  `cobble`'s `wet: 0.5` pulled `roughnessFactor` toward `0.11` even on clear
+  days across sharp 18×18 Voronoi edge normals (`normalScale: 1.0, env: 1.15`).
+  Storybook-style coursed European setts (`sbcobble`, 18×15 variable-width/
+  height courses with rounded shoulders, `wet: 0.18`, `normalScale: 0.62`,
+  `env: 0.80`) on Midgaard streets + large staggered sandstone flags
+  (`sbflagstone`, 5×4 riven slabs, `wet: 0.14`) on Temple, Market, and Common
+  Squares + continuous world-space tonal drift (`sbPaveTone`) removed the
+  daylight sparkle while keeping warm lantern reflections at night and damp
+  sheen in rain. Don't forget `buildCrossings` (`floor` & `stone`), `buildRiver`,
+  `buildTownEdge`, `buildFiller` (`sbGround`), `HARD_GROUND`, `soundmap.js`,
+  `audio.js`, and `view.js` (`DUSTY`) so no old cobble cells or missing
+  footstep/verge hooks leak into Midgaard.
