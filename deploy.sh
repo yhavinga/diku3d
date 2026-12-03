@@ -41,7 +41,7 @@ echo "▸ Deploy $SHA → $SERVER:$DOCMAP"
 echo "▸ Rooktest"
 # Elk bestand apart: `node --check a.js b.js` controleert alleen a.js en geeft
 # b.js als argument mee.
-(cd "$ROOT" && for f in src/*.js src/rules/*.js server/*.mjs; do node --check "$f" || exit 1; done \
+(cd "$ROOT" && for f in src/*.js src/rules/*.js src/sb/*.js server/*.mjs; do node --check "$f" || exit 1; done \
   && node tools/import-check.mjs >/dev/null \
   && node tools/parse-check.mjs >/dev/null \
   && node tools/csp-check.mjs >/dev/null)

@@ -543,7 +543,10 @@ function toBatchable(source) {
   if (cached) return cached;
   const count = source.attributes.position.count;
   const geometry = new THREE.BufferGeometry();
-  for (const [name, size] of BATCH_ATTRIBUTES) {
+  // A storybook pane (src/sbglass.js) carries its hour and seed as `aSb`; its
+  // material batches nothing else, so its batches share that attribute too.
+  const extra = source.getAttribute('aSb') ? [['aSb', 2]] : [];
+  for (const [name, size] of [...BATCH_ATTRIBUTES, ...extra]) {
     const from = source.getAttribute(name);
     const array = new Float32Array(count * size);
     if (from) {

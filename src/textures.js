@@ -1181,6 +1181,94 @@ const SURFACES = {
     s.rough = 0.82 + grime * 0.15;
   },
 
+  /** Thin riven blue-grey roof slates (Midgaard storybook roofs): overlapping courses with crisp lips and slight sheen. */
+  sbslate(u, v, s) {
+    const rows = 10; const cols = 8;
+    const gy = v * rows;
+    const row = Math.floor(gy);
+    const fy = gy - row;
+    const gx = u * cols + (row % 2) * 0.5;
+    const col = Math.floor(gx);
+    const fx = gx - col;
+    const id = hash2(col, row, cols, 1451);
+    const id2 = hash2(col, row, cols, 1453);
+    const gapX = clamp01((Math.min(fx, 1 - fx) - 0.015) * 35);
+    const lip = clamp01((fy - 0.84) * 8);
+    const riven = fbmA(u * 16, v * 40, 16, 40, 1459, 3);
+    const lichen = clamp01(fbm(u * 10, v * 10, 10, 1471, 3) * 1.7 - 1.05) * 0.45;
+    let c = mix(rgb(0x3a4350), rgb(0x5b6776), id * 0.75 + riven * 0.25);
+    if (id2 > 0.78) c = mix(c, rgb(0x4a4552), 0.35);
+    c = mix(c, rgb(0x222830), lip * 0.55 + (1 - gapX) * 0.5);
+    c = mix(c, rgb(0x6d7552), lichen);
+    s.color = c;
+    s.height = (0.35 + fy * 0.42 + (id - 0.5) * 0.06 + riven * 0.05) * gapX * (1 - lip * 0.45);
+    s.rough = 0.62 + riven * 0.16 + lip * 0.15 + lichen * 0.2;
+  },
+
+  /** Split cedar wood roof shakes (Midgaard storybook roofs): deep-lapped weathered shingles with vertical grain. */
+  sbshakes(u, v, s) {
+    const rows = 8; const cols = 10;
+    const gy = v * rows;
+    const row = Math.floor(gy);
+    const fy = gy - row;
+    const gx = u * cols + (row % 2) * 0.5 + (hash2(0, row, 16, 1481) - 0.5) * 0.25;
+    const col = Math.floor(gx);
+    const fx = gx - col;
+    const id = hash2(col, row, cols, 1483);
+    const id2 = hash2(col, row, cols, 1487);
+    const gapX = clamp01((Math.min(fx, 1 - fx) - 0.025) * 28);
+    const lip = clamp01((fy - 0.80) * 7);
+    const grain = fbmA(u * 64, v * 12, 64, 12, 1489, 3);
+    const moss = clamp01(fbm(u * 11, v * 11, 11, 1493, 3) * 1.8 - 1.0) * 0.55;
+    let c = mix(rgb(0x634b38), rgb(0x8c7258), id * 0.65 + grain * 0.35);
+    if (id2 > 0.65) c = mix(c, rgb(0x7c766e), 0.45);
+    c = mix(c, rgb(0x32251a), lip * 0.55 + (1 - gapX) * 0.55);
+    c = mix(c, rgb(0x4b5c34), moss);
+    s.color = c;
+    s.height = (0.28 + fy * 0.48 + (id - 0.5) * 0.08 + grain * 0.1) * gapX * (1 - lip * 0.5);
+    s.rough = 0.84 + grain * 0.12 + lip * 0.04;
+  },
+
+  /** Pale warm finely-jointed smooth ashlar (Midgaard city walls, gates, towers, temple crown). */
+  sboldstone(u, v, s) {
+    const rows = 5; const cols = 3;
+    const gy = v * rows;
+    const row = Math.floor(gy);
+    const fy = gy - row;
+    const gx = u * cols + (row % 2) * 0.5;
+    const col = Math.floor(gx);
+    const fx = gx - col;
+    const id = hash2(col, row, cols, 1511);
+    const jx = clamp01((Math.min(fx, 1 - fx) - 0.009) * 55);
+    const jy = clamp01((Math.min(fy, 1 - fy) - 0.015) * 45);
+    const joint = jx * jy;
+    const grain = fbm(u * 14, v * 14, 14, 1523, 4);
+    const run = fbmA(u * 12, v * 3, 12, 3, 1531, 3);
+    // Warm pale ivory freestone, low block-to-block contrast so a wall or tower reads as one old work.
+    let c = mix(rgb(0xb8ae9a), rgb(0xd0c6b2), 0.45 + (id - 0.5) * 0.22 + grain * 0.3);
+    c = mix(c, rgb(0x988f7c), clamp01(run * 1.4 - 0.6) * 0.35);
+    c = mix(rgb(0x7c7464), c, joint);
+    s.color = c;
+    s.height = 0.52 * joint + 0.32 * (1 - joint) + grain * 0.05;
+    s.rough = 0.78 + grain * 0.14 + (1 - joint) * 0.08;
+  },
+
+  /** Patinated copper sheet (domes, belfries, gatehouse spires): neutral-pale base with standing seams & streaks so vertex VERDIGRIS shines. */
+  sbcopper(u, v, s) {
+    const seam = clamp01(1 - Math.abs(((u * 6) % 1) - 0.5) * 32);
+    const run = fbmA(u * 24, v * 4, 24, 4, 1543, 3);
+    const patch = fbm(u * 6, v * 6, 6, 1549, 4);
+    const tarnish = clamp01((patch - 0.58) * 3.0);
+    // Light silver-patina base (vertex colour supplies VERDIGRIS 0x86bda8); tarnish pulls back toward warm bronze.
+    let c = mix(rgb(0xd4ddd8), rgb(0xf4faf6), run * 0.75 + 0.15);
+    c = mix(c, rgb(0x7a6552), tarnish * 0.55);
+    c = mix(c, rgb(0x9ea8a0), seam * 0.35);
+    s.color = c;
+    s.height = 0.5 + seam * 0.22 + run * 0.04;
+    s.rough = 0.58 + (1 - tarnish) * 0.16 + run * 0.08;
+    s.metal = 0.16 + tarnish * 0.35;
+  },
+
   thatch(u, v, s) {
     const streak = fbm(u * 14, v * 90, 14, 101, 4);
     const rows = clamp01(Math.abs(Math.sin(v * Math.PI * 7)) * 1.2);
@@ -3059,6 +3147,12 @@ const RECIPES = {
   snowroof: { surface: 'rooftile', scale: 2.6, normalScale: 0.05, env: 1.0, wet: 0, detail: 0, snowy: { cover: 0.35, foot: 0, dark: 0.75 } },
   snowthatch: { surface: 'thatch', scale: 3, normalScale: 1.2, env: 0.55, wet: 0, detail: 0.7, snowy: { cover: 0.4, foot: 0, dark: 0.75 } },
   iceblock: { surface: 'iceblock', scale: 3.0, normalScale: 0.4, env: 1.6, wet: 0, detail: 0.1, ice: true },
+  // Midgaard storybook surfaces (src/sb/bridge.js): riven slate & cedar shake roofs,
+  // pale coursed old-work limestone for walls/towers/gates/temple, and patinated copper.
+  sbslate: { surface: 'sbslate', scale: 2.2, normalScale: 0.85, env: 1.05, wet: 0.3, detail: 0.4 },
+  sbshakes: { surface: 'sbshakes', scale: 2.4, normalScale: 1.0, env: 0.75, wet: 0.2, detail: 0.5 },
+  sboldstone: { surface: 'sboldstone', scale: 4.0, normalScale: 0.55, env: 0.85, wet: 0, detail: 0.4 },
+  sbcopper: { surface: 'sbcopper', scale: 2.4, normalScale: 0.45, env: 1.15, wet: 0, detail: 0.3 },
 };
 
 // --------------------------------------------------------------- decals ----

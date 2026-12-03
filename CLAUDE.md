@@ -930,6 +930,18 @@ choose.
   kept for a client that stops reading, as `heldInput` does what it sends.
   ssh2's `ok()` returns undefined once a session has its channel: a second
   shell or exec request is ignored, where it threw in the handler.
+- **Midgaard storybook kit (`src/sb/`, `src/sbglass.js`, `src/sbmidgaard.js`)**:
+  strictly gated to Midgaard (`sbRows && !underground(...) && footedHere(...)` /
+  `room.areaFile === 'midgaard.are'`, bypassed cleanly with `?sb=off`). Every
+  `sb*` builder preserves `build.js`'s exact footprints, doorway openings
+  (`DOOR_W=3.2, DOOR_H=3.1`), colliders, and `buildShopSign` clearances; surface
+  foundations stay above `y = -1.6` so nothing pokes through sewer ceilings
+  (`y = -2.4`), `sbTempleCrown`/`sbAltarRoof` start `+0.06 m` above `pos.y + CEIL`
+  with `skip: ['-y']` to prevent ceiling z-fighting, and repetitive house/corner/
+  indoor builders set `world.geo.lean = true` to avoid chamfered beam triangle
+  bloat. In `src/sb/bridge.js`, outdoor masonry must never map to diku3d's
+  `DIKU_BURIED` recipes (`brick`/`ashlar` carry `BURIED_MARK` and go black at
+  distance; map to `firebrick`/`dressing`/`sboldstone`).
 
 ## merc21
 

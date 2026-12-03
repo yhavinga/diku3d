@@ -3055,3 +3055,35 @@ Northwest look, an independent judge round, and the repairs it demanded.
   which survived `max` — including two regressions of the same day's work
   (the hidden contact patch, the label occluder). Never soften its prompt;
   re-measure after every fix.
+
+### Storybook architecture in Midgaard (`src/sb/`, `src/sbglass.js`, `src/sbmidgaard.js`)
+
+- **Storybook's `Geo.lean` and flower-box detail dominate triangle budget.**
+  Chamfered multi-segment beams (`wood`) and `detail: 1` icosahedron flower
+  cushions (`boxFlowers`, 620 tris/box × ~1,500 boxes) pushed Midgaard's
+  `paint` batch to 940k tris and Main Street West to 9.2M rendered tris.
+  Enabling `world.geo.lean = true` on repetitive house rows, fillers, corner
+  houses, and indoor shells plus simplifying `boxFlowers` to `detail: 0`
+  cushions and box buds cut `paint` 64% (940k → 341k) and Main Street rendered
+  triangles in half (9.2M → 4.59M) with no visible loss at street distance.
+  Measured GPU-synced p50 vs `?sb=off` on `high`: Temple 9.0 → 8.3 ms (364 →
+  358 calls), Market 8.2 → 8.3 ms (366 → 348 calls), Main St W 8.0 → 8.3 ms
+  (297 → 279 calls).
+- **Never map outdoor storybook masonry to `DIKU_BURIED` recipes.** Diku3d's
+  `brick` and `ashlar` carry `BURIED_MARK` for underground sewers and crush to
+  black outdoors; map to `firebrick`, `dressing`, and `sboldstone` instead.
+- **Check exact `zfight.js` pairs and dry-land plinth depths.** `sbAltarRoof`'s
+  cornice box started at `yBase + 0.00`, creating 1,858 flicker pixels against
+  `#3054`'s marble ceiling (`-y`); lifting both `sbTempleCrown` and
+  `sbAltarRoof` `+0.06 m` with `skip: ['-y']` dropped `#3054` to 42 px. Keep
+  dry-land city walls and towers (`foot <= 0.5 m`, clock tower `-1.6 m`) well
+  above the level `-1` sewer ceiling (`-2.4 m`).
+- **Verify upstream option types and hash inputs directly.** `oldtowers.js`
+  `lanternTower` expects `style: TOWER_STYLES.market` (an object, not the
+  string `'market'`), and `dirA * 3 + dirB` hashed `(2,3)` and `(3,0)` identically
+  (`9 === 9`), cloning opposite crossroads corners until separated.
+- **Preserved colliders buy 100% walkability for free.** Keeping `build.js`'s
+  exact wall, doorway, corner-house, gatehouse, and tower colliders gave
+  19,774,172 walkable steps across `home` (`none refused`) and 0/640
+  third-person camera-inside-geometry poses across `#3001`, `#3006`, `#3014`,
+  and `#3049`.

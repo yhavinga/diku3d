@@ -29,6 +29,16 @@ import { planeOf, inclines, inclineLift, inclineCell, addTerraces } from './surf
 import { buildRelief, dumpLumps, findDump, LOWEST as RELIEF_LOWEST } from './relief.js';
 import { placeClutter, ALTAR_MIDDLE, STATUE_OF_ODIN, STATUE_DEPTH } from './clutter.js';
 import { MURAL_REGIONS, faceRegion, bloodRegion } from './textures.js';
+import { SbWorld } from './sb/shim.js';
+import { house as sbHouse } from './sb/house.js';
+import { flushToBatcher } from './sb/bridge.js';
+import { stall as sbStall, festoon as sbFestoonLine, festoonMast as sbFestoonMast, AWNINGS as SB_AWNINGS } from './sb/props.js';
+import { boat as sbBoat, mooringPole as sbMooringPole } from './sb/boats.js';
+import {
+  sbCornerHouse, sbIndoorExterior, sbTempleCrown, sbAltarRoof,
+  sbTownWall, sbWallTower, sbGatehouse, sbMarketClockTower,
+  sbStreetLamp, sbWashingAcross, sbSquareExtras,
+} from './sbmidgaard.js';
 
 export const CELL = 13;         // grid pitch; rooms sit two cells apart
 export const ROOM = 10;         // interior span of an indoor room
@@ -395,6 +405,7 @@ class Batcher {
     if (!material) throw new Error(`build: unknown material ${materialName}`);
     const {
       tint = null, ao = null, chunk = '0', uvScale = null, indoor = this.indoor, normals = false, keepUv = false, flat = false,
+      keepColor = false,
     } = options;
 
     let geo = geometry.index ? geometry.toNonIndexed() : geometry.clone();
@@ -414,6 +425,10 @@ class Batcher {
     // `keepUv`: a surface laid round a curve -- a log's bark -- brings UVs of
     // its own, already in the material's tile.
     const given = keepUv ? geo.attributes.uv : null;
+    // `keepColor`: the storybook kit (src/sb/bridge.js) brings its own linear
+    // vertex colour, with its occlusion and tone per piece already in it; a
+    // `tint` and an `ao` still multiply it.
+    const givenCol = keepColor ? geo.attributes.color : null;
     const uv = new Float32Array(pos.count * 2);
     const col = new Float32Array(pos.count * 3);
 
@@ -429,9 +444,10 @@ class Batcher {
 
       const shade = ao ? ao(x, y, z) : 1;
       const t = tint || WHITE;
-      col[i * 3] = t[0] * shade;
-      col[i * 3 + 1] = t[1] * shade;
-      col[i * 3 + 2] = t[2] * shade;
+      const g0 = givenCol ? givenCol.getX(i) : 1; const g1 = givenCol ? givenCol.getY(i) : 1; const g2 = givenCol ? givenCol.getZ(i) : 1;
+      col[i * 3] = t[0] * shade * g0;
+      col[i * 3 + 1] = t[1] * shade * g1;
+      col[i * 3 + 2] = t[2] * shade * g2;
     }
 
     if (rides) liftToRelief(geo, this.relief);
@@ -443,7 +459,8 @@ class Batcher {
     if (indoor) inside.fill(1);
     geo.setAttribute('aIndoor', new THREE.BufferAttribute(inside, 1));
     for (const name of Object.keys(geo.attributes)) {
-      if (!['position', 'normal', 'uv', 'color', 'aIndoor'].includes(name)) geo.deleteAttribute(name);
+      // `aSb`: a storybook pane's hour and seed (sbglass.js); only its glass carries it.
+      if (!['position', 'normal', 'uv', 'color', 'aIndoor', 'aSb'].includes(name)) geo.deleteAttribute(name);
     }
 
     const key = `${chunk}|${materialName}`;
@@ -2329,6 +2346,54 @@ function buildRiverBank({ batcher, chunk, px, pz, bed, y0, banks, ends, rect, ad
 }
 
 /**
+ * Boats moored in Midgaard's river channel (storybook's boats.js): a skiff, a
+ * punt or now and then a barge lying along the flow against one bank, its
+ * bow made fast to a pole standing in the water, in about three straight
+ * reaches in four. Never under the bridge, at the culvert, the rapids or
+ * where steps come down; clear of the middle, where a swimmer goes, and
+ * held by a low collider so nobody swims through a hull.
+ */
+const SB_HULLS = [0x4a3b2e, 0x5a4636, 0x3e4a52, 0x6a3a2e, 0x46503c];
+const SB_STRIPES = [0x7a9a72, 0xa8483a, 0xc9a43c, 0x486a8c, 0xe9dcc0];
+function mooredBoats({ plan, world, batcher, chunkOf, addCollider }) {
+  for (const c of plan.values()) {
+    if (c.under || c.out >= 0 || c.rapids >= 0 || c.stair >= 0 || c.deck.size) continue;
+    const room = c.room !== null ? world.rooms.get(c.room) : null;
+    if (room ? room.areaFile !== 'midgaard.are' : !footedHere(c)) continue;
+    const wet = [...c.wet];
+    if (wet.length !== 2 || (wet[0] + 2) % 4 !== wet[1]) continue;
+    const r = (k) => hash3(c.x, c.z, c.level, 700 + k);
+    if (r(0) > 0.72) continue;
+    const flow = wet[0];
+    const banks = [(flow + 1) % 4, (flow + 3) % 4];
+    const side = banks[r(1) < 0.5 ? 0 : 1];
+    const kind = r(2) < 0.5 ? 'skiff' : r(2) < 0.85 ? 'punt' : 'barge';
+    const beam = kind === 'barge' ? 2.5 : kind === 'punt' ? 1.35 : 1.5;
+    const len = kind === 'barge' ? 8.6 : kind === 'punt' ? 5.6 : 4.6;
+    const off = 3.35 - beam / 2;
+    const along = (r(3) - 0.5) * (CELL - len - 2);
+    const [fx, , fz] = DIR_STEP[r(4) < 0.5 ? flow : (flow + 2) % 4];
+    const [sx, , sz] = DIR_STEP[side];
+    const px = c.x * CELL; const pz = c.z * CELL;
+    const water = c.level * LEVEL_H - RIVER_DROP + WATER_LIFT;
+    const x = px + sx * off + fx * along; const z = pz + sz * off + fz * along;
+    const sbw = sbWorldAt(water);
+    const b = sbBoat(sbw, {
+      x, z, rot: Math.atan2(fx, fz), kind, water, tint: SB_HULLS[Math.floor(r(5) * SB_HULLS.length)],
+      stripe: SB_STRIPES[Math.floor(r(6) * SB_STRIPES.length)], cargo: kind === 'barge' ? (r(7) < 0.5 ? 'barrels' : 'sacks') : (r(7) < 0.3 ? 'sacks' : null),
+      list: (r(8) - 0.5) * 0.06, seed: Math.floor(r(9) * 9), lamp: r(11) < 0.4 ? 'self' : null,
+    });
+    // Its painter to a pole a little ahead of the bow, nearer the bank.
+    const bow = b && b.bow ? b.bow : [x + fx * len * 0.45, water + 0.4, z + fz * len * 0.45];
+    sbMooringPole(sbw, { x: x + fx * (len * 0.5 + 0.9) + sx * 0.6, z: z + fz * (len * 0.5 + 0.9) + sz * 0.6, water, band: SB_STRIPES[Math.floor(r(10) * SB_STRIPES.length)], to: [bow] });
+    flushToBatcher(sbw, batcher, chunkOf(c));
+    sbw.clearRecords();
+    const hx = Math.abs(fx) * len / 2 + Math.abs(sx) * beam / 2; const hz = Math.abs(fz) * len / 2 + Math.abs(sz) * beam / 2;
+    addCollider(x - hx, x + hx, z - hz, z + hz, water - 0.6, water + 0.7);
+  }
+}
+
+/**
  * The river's works, cell by cell (`riverPlan`): its bed and water, a quay
  * up every dry side with a parapet on it, a deck wherever a street crosses,
  * the bridge whose street the prose puts over it, the culvert where it goes
@@ -4072,6 +4137,8 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
   const cabins = [];      // world rects a cabin shell stands on: keep them clear
   const decals = [];      // paint and blood, laid on surfaces: see buildDecals
   const reserved = new Set(options.clear || []); // cells something other than a house stands on
+  // Midgaard's house rows by the storybook kit (src/sb); `?sb=off` is the old rows.
+  sbRows = options.sb !== false;
 
   // Each returns what it added: a lid's (`buildLidStair`) is told which door it belongs to.
   // Over the Shire's hills a collider stands from the lowest ground under it
@@ -4325,7 +4392,11 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
     // the kits are dressed masonry and would look absurd in Moria.
     const hood = mats.hood;
     const ruin = hood === 'ruin';
-    const kit = (!openAir && !mats.cave && !mats.shire && !mats.shell && !mats.toldWall && instances)
+    const sbIndoor = sbRows && !openAir && room.areaFile === 'midgaard.are'
+      && !mats.holy && !mats.cave && !mats.shire && !ruin
+      && !(mats.said && mats.said.named === 'tree')
+      && cell.level >= 0 && mats.shell?.kind !== 'log';
+    const kit = (!openAir && !mats.cave && !mats.shire && !mats.shell && !mats.toldWall && !sbIndoor && instances)
       ? (ruin && model(['ruin_wall_solid']) ? 'ruin_'
         : mats.holy && model(['temple_wall_solid']) ? 'temple_'
           : (model(['wall_solid']) ? '' : null))
@@ -4794,7 +4865,7 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
           // their wall, where its one torch would hang: two either side.
           flank: !!(mats.said && mats.said.marks && mats.said.marks.kind === 'mural')
             || (!!side && !!side.link && side.link.dir > 3 && (side.kind === 'shaft' || side.kind === 'gate')),
-          outerH: shireOut === 'house' || shireOut === 'barn' ? SHIRE_WALL : shireOut === 'hill' ? 0 : shireOut === 'lower' ? LEVEL_H : null,
+          outerH: sbIndoor ? 0 : (shireOut === 'house' || shireOut === 'barn' ? SHIRE_WALL : shireOut === 'hill' ? 0 : shireOut === 'lower' ? LEVEL_H : null),
           innerH: shireOut === 'hill' ? SMIAL_TUNNEL_H : null,
           arched: !!side && side.kind === 'portal' && !wellDown && !airborne && !deadExit(side.exit),
         });
@@ -4928,7 +4999,7 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
           leaf: mats.said ? doorLeaf(mats.said.doors[dir], !!mats.sewer || mats.rockCave) : null,
         });
         if (grand) buildGrandGate({ grand, batcher, instances, chunk, pos, dir, side, room, layout, cell, reserved, cellKey, chunkOf, addCollider });
-        else if (gated) buildGatehouse({ batcher, instances, chunk, pos, dir, addCollider });
+        else if (gated) buildGatehouse({ batcher, instances, chunk, pos, dir, addCollider, room, lights });
         // Out in the open a grate hangs in a railing, not on its own: iron
         // runs from each jamb to the corner of the cell, on the line the
         // graveyard's own railing takes.
@@ -4957,7 +5028,7 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
     // happens to have says nothing about where its lamp stands.
     // Nobody has lit a lamp in the neighborhood for years: its light is the
     // gangs' fires.
-    if (openAir && !hood) buildStreetLamp({ room, cell, pos, decor, lights, addCollider, instances, chunk });
+    if (openAir && !hood) buildStreetLamp({ room, cell, pos, decor, lights, addCollider, instances, chunk, batcher });
 
     const climbUp = climbsUp.get(room.vnum);
     if (climbUp && !airborne) fixture({ way: 'up', dir: climbUp.dir, along: 0, target: climbUp.target, exitDir: 4 });
@@ -5043,7 +5114,16 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
           instances.add(`${kit || 'wall_'}corner`, { x: pos.x + sx * KIT_LINE, y: pos.y, z: pos.z + sz * KIT_LINE, rotY: 0 }, chunk);
         }
       }
-      if (!ruin) instances.add(`${kit}roof`, { x: pos.x, y: pos.y + CEIL, z: pos.z, rotY: 0 }, chunk);
+      if (!ruin) {
+        if (sbRows && kit === 'temple_' && room.areaFile === 'midgaard.are' && !roomsAbove(layout, cell)) {
+          batcher.indoor = false;
+          if (room.vnum === 3001) sbTempleCrown({ batcher, chunk, pos, yBase: pos.y + CEIL, lights });
+          else sbAltarRoof({ batcher, chunk, pos, yBase: pos.y + CEIL });
+          batcher.indoor = true;
+        } else {
+          instances.add(`${kit}roof`, { x: pos.x, y: pos.y + CEIL, z: pos.z, rotY: 0 }, chunk);
+        }
+      }
       if (kit === 'temple_') {
         for (const sx of [-1, 1]) {
           for (const sz of [-1, 1]) {
@@ -5147,6 +5227,16 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
           }
         }
         batcher.indoor = true;
+      } else if (sbIndoor) {
+        batcher.indoor = false;
+        const enclosed = [0, 1, 2, 3].map((d) => !!(sides[d] && sides[d].kind === 'alley' && alleyEnclosed(sides[d].link)));
+        const hasBelow = cell.level > 0 && layout.at(cell.level - 1, cell.x, cell.z) !== undefined;
+        sbIndoorExterior({
+          batcher, chunk, room, cell, pos, sides, enclosed,
+          roomsAbove: roomsAbove(layout, cell), hasBelow,
+          ROOM, WALL_IN, SHELL, DOOR_W, DOOR_H, CEIL, LEVEL_H, decor, lights, hash3,
+        });
+        batcher.indoor = true;
       } else if (kit === null && !buried && cell.level >= 0 && !ruin && !tree) {
         // `buried` is only a cave's: wyvern's cellar (#1634) is a level down
         // and not one, and its roof stood up through the common room's floor
@@ -5161,7 +5251,7 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
       // Bywater Road are at street level and keep theirs, which is the whole
       // difference.
       // A ruin's windows are holes, and nobody is home in the gangs' lairs.
-      if (!isBuried(mats, cell) && !ruin && hood !== 'lair' && !tree) {
+      if (!isBuried(mats, cell) && !ruin && hood !== 'lair' && !tree && !sbIndoor) {
         decor.push({
           kind: 'windows', x: pos.x, y: pos.y, z: pos.z,
           // On a log wall the casement sits on the logs' face, and the logs
@@ -5373,6 +5463,7 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
     }
   }
   buildRiver({ plan: river, layout, rooms, batcher, instances, chunkOf, addCollider, addPlatform, decor, sunkRects });
+  if (sbRows) mooredBoats({ plan: river, world, batcher, chunkOf, addCollider });
   buildCrossings({ plan: carried, batcher, instances, chunkOf, addCollider, addPlatform, raised, groundAt, cellKey });
   buildFences({ plan: fences, batcher, instances, model, chunkOf, addCollider });
 
@@ -5573,8 +5664,31 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
     if (paved) groundAt.set(cellKey(spot.level, spot.x, spot.z), paved);
     // A house of the town's own, which a street beside it may front onto.
     spot.house = spot.sector === SECTOR.CITY && !spot.shire && !spot.bog && !spot.east;
+    // In Midgaard a house of the town's own is the storybook kit's (src/sb):
+    // which way it fronts, if a street of Midgaard's is beside it.
+    // It fronts a square before a room, and a room before a passage.
+    let sbFace = -1;
+    if (sbRows && spot.house && faces >= 0 && !underground(pos.y)) {
+      let best = 0;
+      for (let dir = 0; dir < 4; dir++) {
+        const c = { level: spot.level, x: spot.x + DIR_STEP[dir][0], z: spot.z + DIR_STEP[dir][2] };
+        const vn = layout.at(c.level, c.x, c.z);
+        if (vn === undefined && !layout.isPath(c.level, c.x, c.z)) continue;
+        if (!footedHere(c)) continue;
+        const room = vn !== undefined ? world.rooms.get(vn) : null;
+        // A passage that is the mouth of a square is the square's.
+        const mouth = !room && [0, 1, 2, 3].some((e) => {
+          const v2 = layout.at(c.level, c.x + DIR_STEP[e][0], c.z + DIR_STEP[e][2]);
+          const r2 = v2 !== undefined ? world.rooms.get(v2) : null;
+          return !!r2 && isOpenAir(r2) && SQUARE.test(r2.name);
+        });
+        const score = !room ? (mouth ? 2.5 : 1) : !isOpenAir(room) ? 0.5 : SQUARE.test(room.name) ? 3 : 2;
+        if (score > best) { best = score; sbFace = dir; }
+      }
+    }
+    if (sbFace >= 0) spot.sb = true;
     buildFiller({
-      batcher, instances, model, faceRot: faces < 0 ? null : FACE_ROT[faces],
+      batcher, instances, model, faceRot: faces < 0 ? null : FACE_ROT[faces], sbFace,
       chunk: chunkOf(spot),
       sector: spot.east ? SECTOR.DESERT : spot.sector, bog: spot.bog, shire: spot.shire, x: pos.x, y: pos.y, z: pos.z,
       seed: hash3(spot.x, spot.z, spot.level, 17), addCollider, lights, decor,
@@ -5598,6 +5712,8 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
     }
   }
   const walled = new Set(townWalls.map(({ spot, dir }) => `${cellKey(spot.level, spot.x, spot.z)}|${dir}`));
+  const midgaardNear = (spot) => footedHere(spot)
+    || DIR_STEP.some(([dx, , dz]) => footedHere({ level: spot.level, x: spot.x + dx, z: spot.z + dz }));
   for (const { spot, pos, dir } of townWalls) {
     const [dx, , dz] = DIR_STEP[dir];
     const chunk = chunkOf(spot);
@@ -5606,7 +5722,12 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
     // The model's town side is its +z; turn that away from the country.
     // Below the ground it is squat enough to stay under the slab above (`fitUnder`).
     const wallH = underground(pos.y) ? UNDER_CLEAR : 8.4;
-    instances.add('city_wall', { x: wx, y: pos.y, z: wz, rotY: FACE_ROT[(dir + 2) % 4] + Math.PI, scaleY: wallH / 8.4 }, chunk);
+    const useSbWall = sbRows && !underground(pos.y) && midgaardNear(spot);
+    if (useSbWall) {
+      sbTownWall({ batcher, chunk, wx, wz, y0: pos.y, dir, wallH, len: CELL, seed: hash3(spot.x, spot.z, dir, 61) });
+    } else {
+      instances.add('city_wall', { x: wx, y: pos.y, z: wz, rotY: FACE_ROT[(dir + 2) % 4] + Math.PI, scaleY: wallH / 8.4 }, chunk);
+    }
     const [w, d] = dx ? [2.5, CELL] : [CELL, 2.5];
     addCollider(wx - w / 2, wx + w / 2, wz - d / 2, wz + d / 2, pos.y, pos.y + wallH);
     const tx = dz ? 1 : 0; const tz = dx ? 1 : 0;
@@ -5614,13 +5735,17 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
       if (walled.has(`${cellKey(spot.level, spot.x + tx * s, spot.z + tz * s)}|${dir}`)) continue;
       const cx = wx + tx * s * (HALF - 1.6); const cz = wz + tz * s * (HALF - 1.6);
       const T = 4.4; const TH = underground(pos.y) ? UNDER_CLEAR - 1.45 : 10.2;
-      batcher.add(box(T, TH, T, 2, 4, 2), 'stonewall', place(cx, pos.y + TH / 2, cz), { chunk, ao: wallAo(pos.y) });
-      batcher.add(box(T + 0.5, 0.45, T + 0.5), 'stonewall', place(cx, pos.y + TH + 0.22, cz), { chunk });
-      for (let i = 0; i < 4; i++) {
-        for (const k of [-1, 1]) {
-          const m = (T + 0.5) / 2 - 0.3;
-          const [mx, mz] = i < 2 ? [k * (T / 4), (i ? 1 : -1) * m] : [(i === 2 ? 1 : -1) * m, k * (T / 4)];
-          batcher.add(box(0.9, 1.0, 0.9), 'stonewall', place(cx + mx, pos.y + TH + 0.95, cz + mz), { chunk });
+      if (useSbWall) {
+        sbWallTower({ batcher, chunk, cx, cz, y0: pos.y, dir, TH, seed: hash3(spot.x + tx * s, spot.z + tz * s, dir, 67) });
+      } else {
+        batcher.add(box(T, TH, T, 2, 4, 2), 'stonewall', place(cx, pos.y + TH / 2, cz), { chunk, ao: wallAo(pos.y) });
+        batcher.add(box(T + 0.5, 0.45, T + 0.5), 'stonewall', place(cx, pos.y + TH + 0.22, cz), { chunk });
+        for (let i = 0; i < 4; i++) {
+          for (const k of [-1, 1]) {
+            const m = (T + 0.5) / 2 - 0.3;
+            const [mx, mz] = i < 2 ? [k * (T / 4), (i ? 1 : -1) * m] : [(i === 2 ? 1 : -1) * m, k * (T / 4)];
+            batcher.add(box(0.9, 1.0, 0.9), 'stonewall', place(cx + mx, pos.y + TH + 0.95, cz + mz), { chunk });
+          }
         }
       }
       addCollider(cx - T / 2, cx + T / 2, cz - T / 2, cz + T / 2, pos.y, pos.y + TH + 1.5);
@@ -5749,6 +5874,17 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
       return true;
     },
   });
+
+  // Midgaard's squares, dressed by the storybook kit once the prose has put
+  // its own things in them: stalls in the market, festoons over them all.
+  if (sbRows && !vista) {
+    for (const info of rooms.values()) {
+      if (info.unbuilt || !info.openAir || info.room.areaFile !== 'midgaard.are') continue;
+      if (!/\b(square|market|plaza)\b/i.test(info.room.name)) continue;
+      const pos = { ...worldOf(info.cell) }; pos.y += lifts.get(info.room.vnum) || 0;
+      dressSquare({ room: info.room, cell: info.cell, pos, batcher, chunk: chunkOf(info.cell), colliders, addCollider, sides: layout.sides.get(info.room.vnum) });
+    }
+  }
 
   // The ground the layout lifted, under it.
   const hills = buildHills({ layout, rooms, frontage, batcher, chunkOf, groundY, instances, winter });
@@ -6674,14 +6810,15 @@ function buildCityFrontage({ batcher, instances, model, chunk, room, cell, pos, 
         const build = (face = STRAIGHT) => {
           const was = batcher.indoor;
           batcher.indoor = false;
-          buildHouseRow({
+          const row = buildHouseRow({
             batcher, instances, chunk, pos, dir, a0: lo, a1: hi, cell, salt: 62 + dir, decor, lights, addCollider,
             fixLo: builtLo && lo === -HALF, fixHi: builtHi && hi === HALF, room: true, face,
           });
           batcher.indoor = was;
+          return row;
         };
         if (rowJobs) {
-          rowJobs.push({ level: cell.level, x: cell.x, z: cell.z, dir, vnum: room.vnum, full: lo === -HALF && hi === HALF && !builtLo && !builtHi, build });
+          rowJobs.push({ level: cell.level, x: cell.x, z: cell.z, dir, vnum: room.vnum, full: lo === -HALF && hi === HALF && !builtLo && !builtHi, build, chunk, pos });
         } else build();
       }
       continue;
@@ -6701,7 +6838,7 @@ function buildCityFrontage({ batcher, instances, model, chunk, room, cell, pos, 
     const bz = pos.z + sz * inset;
     if (shire) knoll(bx, bz, 70 + dirA);
     else if (hood) block(bx, bz, FRONTAGE_D, FRONTAGE_D, 70 + dirA);
-    else buildCornerHouse({ batcher, chunk, pos, dirA, dirB, cell, decor, addCollider });
+    else buildCornerHouse({ batcher, chunk, pos, dirA, dirB, cell, decor, lights, addCollider });
   }
 }
 
@@ -6994,7 +7131,12 @@ function gableRoof(batcher, chunk, c, y, cross, overhang, ridge, rise, rot, roof
     place(c.x, y, c.z, rot), { chunk, tint, ao: () => 0.92 });
 }
 
-function buildHouseRow({ batcher, instances = null, chunk, pos, dir, a0, a1, cell, salt, decor, lights, addCollider, fixLo = false, fixHi = false, bareLo = false, bareHi = false, face = STRAIGHT, room = false }) {
+function buildHouseRow(args) {
+  if (sbRows && !underground(args.pos.y) && footedHere(args.cell)) return buildSbHouseRow(args);
+  return buildBoxHouseRow(args);
+}
+
+function buildBoxHouseRow({ batcher, instances = null, chunk, pos, dir, a0, a1, cell, salt, decor, lights, addCollider, fixLo = false, fixHi = false, bareLo = false, bareHi = false, face = STRAIGHT, room = false }) {
   const F = rowFrame(pos, dir);
   const y0 = pos.y;
   const street = (dir + 2) % 4;
@@ -7187,6 +7329,217 @@ function buildHouseRow({ batcher, instances = null, chunk, pos, dir, a0, a1, cel
 }
 
 /**
+ * Midgaard's house rows, drawn by the storybook kit (src/sb/house.js, from
+ * ../storybook): tall, narrow town houses, each its own -- jettied and
+ * half-timbered over a ground floor of plaster, stone or brick, or of stone
+ * or brick all the way up under a stepped gable; gable or eaves to the
+ * street, dormers, oriels, shop windows under a hanging sign, shutters and
+ * window boxes, chimney stacks, and leaded glass with a room behind every
+ * pane (src/sbglass.js) that lights at its own hour of the evening.
+ *
+ * The plots, the street face, the colliders and everything a row tells its
+ * callers (`houses`, for the washing lines) are buildBoxHouseRow's, so no
+ * room, doorway or walkable metre moves: each storybook house is laid on
+ * the chord of the street face between its party walls, as deep as the
+ * frontage strip (`FRONTAGE_D`, 3.2 m: from the street a house is its front),
+ * and only above the ground floor does it stand out over the lane.
+ *
+ * Sizes: storybook's storeys are 2.7-3.1 m on the ground and 2.4-2.8 above,
+ * so two to four of them reach the 5.5-10.5 m of eaves Midgaard's rows had
+ * (5.8-9.6); its plots are the burgage plots here (3.6-6.2 m).
+ */
+let sbRows = true;
+let sbWorld = null;
+const SB_FRAMING = [['braced', 5], ['close', 1.6], ['square', 1.4], ['cross', 1.2], ['curved', 1.2], ['plain', 1.4]];
+const SB_GLAZING = [['casement', 5], ['mullion', 1.5], ['small', 1.2], ['tall', 1]];
+const SB_ROOFS = [['claytile', 6], ['slate', 2.2], ['shakes', 1.1]];
+function weighted(list, u) {
+  let total = 0;
+  for (const [, w] of list) total += w;
+  let x = u * total;
+  for (const [v, w] of list) { if ((x -= w) < 0) return v; }
+  return list[list.length - 1][0];
+}
+
+function buildSbHouseRow({ batcher, chunk, pos, dir, a0, a1, cell, salt, decor, lights, addCollider, fixLo = false, fixHi = false, bareLo = false, bareHi = false, face = STRAIGHT, room = false }) {
+  const F = rowFrame(pos, dir);
+  const y0 = pos.y;
+  const street = (dir + 2) % 4;
+  const [sdx, , sdz] = DIR_STEP[street];
+  const R = (i, k) => hash3(cell.x * 31 + i * 7 + dir, cell.z * 31 + k, cell.level, salt);
+  if (!sbWorld) sbWorld = new SbWorld({ seed: 'midgaard', city: true });
+  const world = sbWorld;
+  world.clearRecords();
+  world.geo.lean = true;
+
+  // The burgage plots, as buildBoxHouseRow lays them.
+  const plots = [];
+  for (let s = a0, i = 0; a1 - s > 0.05; i++) {
+    const left = a1 - s;
+    let w = 3.6 + R(i, 1) * 2.6;
+    if (left - w < 3.2) w = left <= 6.6 ? left : left / 2;
+    plots.push([s, s + w]);
+    s += w;
+  }
+
+  const houses = [];
+  let lastStoreys = -1;
+  plots.forEach(([s0, s1], i) => {
+    const r = (k) => R(i, 10 + k);
+    const atEnd = (i === 0 && fixLo) || (i === plots.length - 1 && fixHi);
+    const fc0 = face.f(s0); const fc1 = face.f(s1);
+    const k0 = face.k(s0); const k1 = face.k(s1);
+    const curved = Math.abs(k0) > 0.02 || Math.abs(k1) > 0.02;
+    let back = atEnd || room ? 0 : (r(0) < 0.5 ? 0 : (r(0) - 0.5) * (curved ? 0.5 : 1.4));
+    back = Math.max(0, Math.min(back, HALF - Math.max(fc0, fc1) - MIN_HOUSE_D));
+    const pw = (end, q) => (end ? { a: s1 - k1 * (q - fc1), o: q } : { a: s0 - k0 * (q - fc0), o: q });
+    const W = (p) => F.at(p.a, p.o);
+    const front = (e) => {
+      const p = pw(0, fc0 + back - e); const q = pw(1, fc1 + back - e);
+      const A = W(p); const B = W(q);
+      const t = unit2(sub2(B, A));
+      let ns = { x: t.z, z: -t.x };
+      if (ns.x * sdx + ns.z * sdz < 0) ns = { x: -ns.x, z: -ns.z };
+      const on = (c, w = 0) => add2(add2(mid2(A, B), t, c), ns, w);
+      return { p, q, A, B, t, ns, len: len2(sub2(B, A)), on, rot: Math.atan2(-t.z, t.x), faceRot: Math.atan2(ns.x, ns.z) };
+    };
+    const fr = front(0);
+    const backA = W(pw(0, HALF)); const backB = W(pw(1, HALF));
+    // Deep enough to reach the cell's edge at both ends of a turned front.
+    const depth = Math.min(FRONTAGE_D + 1.2, Math.max(
+      (fr.A.x - backA.x) * fr.ns.x + (fr.A.z - backA.z) * fr.ns.z,
+      (fr.B.x - backB.x) * fr.ns.x + (fr.B.z - backB.z) * fr.ns.z, MIN_HOUSE_D));
+    const w = fr.len;
+    const c = fr.on(0, -depth / 2);
+
+    // Two to four storeys; two neighbours of one height step.
+    let storeys = r(1) < 0.3 ? 2 : r(1) < 0.86 ? 3 : 4;
+    if (storeys === lastStoreys && r(2) < 0.55) storeys = storeys === 4 ? 3 : storeys + 1;
+    lastStoreys = storeys;
+    const bare = (i === 0 && bareLo) || (i === plots.length - 1 && bareHi);
+    const masonry = r(3) < 0.1 ? (r(4) < 0.55 ? 'ashlar' : 'brick') : null;
+    const style = {
+      kind: 'town', city: true, storeys,
+      attached: { left: true, right: true },
+      gableFront: w < 5.4 ? r(11) > 0.3 : r(11) > 0.72,
+      roofMat: weighted(SB_ROOFS, r(9)),
+      framing: weighted(SB_FRAMING, r(5)),
+      glazing: weighted(SB_GLAZING, r(6)),
+      ...(masonry ? { masonry } : {}),
+      ...(room || atEnd || bare ? { jetty: 0 } : {}),
+      ...(!masonry && w >= 4.6 && storeys >= 3 && r(7) < 0.12 ? { oriel: { tall: r(8) < 0.4 } } : {}),
+      ...(r(12) < 0.1 ? { nogging: true } : {}),
+      ...(r(13) < 0.12 ? { band: [1] } : {}),
+      // A shop window needs 2.1 m of wall beside the door.
+      ...(w < 3.9 ? { shop: false } : {}),
+      foot: 0.6,
+    };
+    const seed = `m${cell.level}:${cell.x},${cell.z}:${dir}:${i}:${salt}`;
+    const res = sbHouse(world, { x: c.x, z: c.z, rot: fr.faceRot, w, d: depth, y: y0 }, seed, style);
+    // The eaves: storybook's storeys average 2.9 m on the ground and 2.6 above.
+    const h = Math.min(res.ridge, 2.9 + 2.6 * (storeys - 1));
+    houses.push({ s0, s1, storeys: [[0, 2.9, 0], [2.9, h, 0.35]], front });
+
+    // The ground storey is all a person can walk into.
+    {
+      const p = pw(0, fc0 + back); const q = pw(1, fc1 + back);
+      frontColliders(F, addCollider, y0, y0 + h, p.a, p.o, q.a, q.o, HALF);
+    }
+  });
+
+  // What the houses noted down. A household's lamps light the lane in front
+  // of it after dark: one light per house that has a lit window, out from
+  // its middle, as bright as its windows are many.
+  for (const hz of houses) {
+    const fr = hz.front(0);
+    const near = world.glows.filter((g) => {
+      const dx = g.pos[0] - fr.on(0).x; const dz = g.pos[2] - fr.on(0).z;
+      return Math.abs(dx * fr.t.x + dz * fr.t.z) < fr.len / 2 + 0.3 && Math.abs(dx * fr.ns.x + dz * fr.ns.z) < 1.6;
+    });
+    if (!near.length) continue;
+    // Under the jetty, well above the cobbles: a light low over wet setts
+    // shows as a hot spot on them, not as a window's spill.
+    const at = fr.on(0, 1.8);
+    lights.push({ x: at.x, y: y0 + 2.7, z: at.z, color: 0xffa65a, intensity: Math.min(2.8, 1.0 + 0.3 * near.length), radius: 7.5, flicker: false, outdoor: true });
+  }
+  // Smoke from a few of the stacks: it is the costliest thing per pixel in the scene.
+  for (const e of world.emitters) {
+    if (hash3(Math.round(e.pos[0] * 3), Math.round(e.pos[2] * 3), cell.level, 917) < 0.16) {
+      decor.push({ kind: 'smoke', x: e.pos[0], y: e.pos[1], z: e.pos[2], thin: true });
+    }
+  }
+  flushToBatcher(world, batcher, chunk);
+  world.clearRecords();
+  return { F, houses };
+}
+
+/**
+ * A filler cell of Midgaard's -- the empty cell beside a street that used to
+ * take a fit-scaled modelled house -- as a run of two or three burgage plots
+ * across the cell's front, each a storybook town house with its gable to the
+ * street. They run the whole width of the cell, so the next filler's houses
+ * meet them, and back as deep as the cell: from a street behind they are a
+ * row of backs and gables, not a yard. A deep plot under eaves to the street
+ * would take a roof eight metres high; with the gable forward it takes one
+ * no higher than the row's.
+ *
+ * `face`: the direction the street lies in. Colliders: the old house's
+ * footprint (`w` by `d`), to the eaves.
+ */
+function buildSbFiller({ batcher, chunk, x, y, z, face, w, d, addCollider, lights, decor }) {
+  if (!sbWorld) sbWorld = new SbWorld({ seed: 'midgaard', city: true });
+  const world = sbWorld;
+  world.clearRecords();
+  world.geo.lean = true;
+  const [fx, , fz] = DIR_STEP[face];
+  // Storybook's front is local +z; three's turn about y takes +z to (sin, cos).
+  const rot = Math.atan2(fx, fz);
+  const tx = Math.cos(rot); const tz = -Math.sin(rot); // local +x
+  const R = (k) => hash3(Math.round(x), Math.round(z), Math.round(y), 600 + k);
+  const span = CELL - 0.02;
+  const front = d / 2;           // where the old house's front stood
+  const depth = front + HALF - 0.15;
+  // Plots: three on a wide cell sometimes, else two of unequal width.
+  const n = R(0) < 0.35 ? 3 : 2;
+  const cuts = [0];
+  for (let i = 1; i < n; i++) cuts.push((i / n + (R(i) - 0.5) * (0.5 / n)) * span);
+  cuts.push(span);
+  let eaves = 0;
+  for (let i = 0; i < n; i++) {
+    const a0 = cuts[i] - span / 2; const a1 = cuts[i + 1] - span / 2;
+    const pw = a1 - a0;
+    const r = (k) => R(10 + i * 17 + k);
+    const storeys = r(1) < 0.25 ? 2 : r(1) < 0.85 ? 3 : 4;
+    const masonry = r(3) < 0.12 ? (r(4) < 0.55 ? 'ashlar' : 'brick') : null;
+    const cx = x + fx * (front - depth / 2) + tx * (a0 + a1) / 2;
+    const cz = z + fz * (front - depth / 2) + tz * (a0 + a1) / 2;
+    sbHouse(world, { x: cx, z: cz, rot, w: pw, d: depth, y }, `f${Math.round(x)},${Math.round(z)},${Math.round(y)}:${i}`, {
+      kind: 'town', city: true, storeys, gableFront: true,
+      attached: { left: i > 0, right: i < n - 1 },
+      roofMat: weighted(SB_ROOFS, r(9)),
+      framing: weighted(SB_FRAMING, r(5)),
+      glazing: weighted(SB_GLAZING, r(6)),
+      ...(masonry ? { masonry } : {}),
+      ...(!masonry && pw >= 4.6 && storeys >= 3 && r(7) < 0.15 ? { oriel: { tall: r(8) < 0.4 } } : {}),
+      ...(r(12) < 0.1 ? { nogging: true } : {}),
+      ...(pw < 3.9 ? { shop: false } : {}),
+      foot: 0.6,
+    });
+    eaves = Math.max(eaves, 2.9 + 2.6 * (storeys - 1));
+  }
+  addCollider(x - w / 2, x + w / 2, z - d / 2, z + d / 2, y, y + eaves);
+  // The lane before it, lit from its windows after dark.
+  if (world.glows.some((g) => (g.pos[0] - x) * fx + (g.pos[2] - z) * fz > front - 0.5)) {
+    lights.push({ x: x + fx * (front + 1.8), y: y + 2.7, z: z + fz * (front + 1.8), color: 0xffa65a, intensity: 2.6, radius: 8, flicker: false, outdoor: true });
+  }
+  for (const e of world.emitters) {
+    if (hash3(Math.round(e.pos[0] * 3), Math.round(e.pos[2] * 3), 0, 919) < 0.18) decor.push({ kind: 'smoke', x: e.pos[0], y: e.pos[1], z: e.pos[2], thin: true });
+  }
+  flushToBatcher(world, batcher, chunk);
+  world.clearRecords();
+}
+
+/**
  * Where actors.js puts the windows of a `windows` decor item on one face --
  * the same rows and columns, worked out the same way (its lit-window loop).
  * Change one and change the other. A box with `rot` is turned that much
@@ -7229,7 +7582,7 @@ const CORNER_CUT = 2.2;
 // deep as a turn's, the four corners of a crossroads opened it into a little
 // square (cozy.js: lane 10.3 -> 12.4 m at #3013, sky 0.68 -> 0.69).
 const CORNER_CUT_JUNCTION = 1.2;
-function buildCornerHouse({ batcher, chunk, pos, dirA, dirB, cell, decor, addCollider, cut = CORNER_CUT_JUNCTION }) {
+function buildCornerHouse({ batcher, chunk, pos, dirA, dirB, cell, decor, lights, addCollider, cut = CORNER_CUT_JUNCTION }) {
   const [ax, , az] = DIR_STEP[dirA];
   const [bx2, , bz2] = DIR_STEP[dirB];
   // The corner's diagonal, from the cell centre out to the cell's corner.
@@ -7244,9 +7597,6 @@ function buildCornerHouse({ batcher, chunk, pos, dirA, dirB, cell, decor, addCol
   const mat = R(3) < 0.5 ? 'stonewall' : plaster ? 'plaster' : 'timber';
   const at = (sx, sz) => ({ x: pos.x + ux * sx, z: pos.z + uz * sz });
   const I = ROW_FACE; const O = HALF; const C = ROW_FACE + cut;
-  // Round the block: the two cut ends, then out to the cell's corner.
-  const pts = [at(I, C), at(I, O), at(O, O), at(O, I), at(C, I)];
-  addTris(batcher, chunk, mat, prismTris(pts, pos.y, pos.y + h), { tint: mat === 'stonewall' ? null : tint, ao: wallAo(pos.y) });
   // Colliders: the two arms of the block and the cut's triangle in strips.
   const box2 = (sx0, sx1, sz0, sz1) => {
     const p = at(sx0, sz0); const q = at(sx1, sz1);
@@ -7260,6 +7610,13 @@ function buildCornerHouse({ batcher, chunk, pos, dirA, dirB, cell, decor, addCol
     // The cut runs from (I, C) to (C, I): at sx, its other coordinate is I + C - sx.
     box2(s0, s1, I + C - (s0 + s1) / 2, C);
   }
+  if (sbRows && !underground(pos.y) && footedHere(cell)) {
+    sbCornerHouse({ batcher, chunk, pos, dirA, dirB, cell, lights, cut, I, O, hash3 });
+    return;
+  }
+  // Round the block: the two cut ends, then out to the cell's corner.
+  const pts = [at(I, C), at(I, O), at(O, O), at(O, I), at(C, I)];
+  addTris(batcher, chunk, mat, prismTris(pts, pos.y, pos.y + h), { tint: mat === 'stonewall' ? null : tint, ao: wallAo(pos.y) });
   hipRoof(batcher, chunk, pts, pos.y + h, rise, 0.3, R(6) > 0.88 ? 'thatch' : 'rooftile');
   // Windows and a door on the cut.
   const P = pts[0]; const Q = pts[4];
@@ -7350,6 +7707,9 @@ function buildPartyWalls({ batcher, frontage, addCollider, layout, rooms, street
     const spot = frontage.get(`${level}:${x},${z}`);
     return !!spot && !spot.bog && !spot.shire && spot.sector === SECTOR.CITY;
   };
+  // A storybook filler (`buildSbFiller`) runs its fronts the whole width of
+  // its cell: a wall laid along the frontage line would stand before them.
+  const sbHouse = (level, x, z) => !!frontage.get(`${level}:${x},${z}`)?.sb;
 
   const done = new Set();
   for (const s of streetCells) {
@@ -7361,6 +7721,7 @@ function buildPartyWalls({ batcher, frontage, addCollider, layout, rooms, street
       for (const a of (pdx ? [0, 2] : [1, 3])) {
         const [adx, , adz] = DIR_STEP[a];
         if (!building(s.level, nx + adx, nz + adz)) continue;
+        if (sbHouse(s.level, nx, nz) || sbHouse(s.level, nx + adx, nz + adz)) continue;
         // One wall to a boundary, however many street cells can see it.
         const key = `${s.level}|${Math.min(nx, nx + adx)},${Math.min(nz, nz + adz)}|${p}`;
         if (done.has(key)) continue;
@@ -7378,11 +7739,14 @@ function buildPartyWalls({ batcher, frontage, addCollider, layout, rooms, street
         // three-storey house, so overlapping one costs nothing.
         const [sx, sz] = pdx ? [PARTY_T, PARTY_SPAN] : [PARTY_SPAN, PARTY_T];
         const chunk = `${s.level}:${Math.floor(nx / 4)},${Math.floor(nz / 4)}`;
-        batcher.add(box(sx, h, sz, 1, 2, 3), 'stonewall',
+        const sbWall = sbRows && !underground(y) && footedHere({ level: s.level, x: nx, z: nz });
+        const wallMat = sbWall ? (hash3(nx, nz, s.level, 79) < 0.65 ? 'sboldstone' : 'firebrick') : 'stonewall';
+        const copeMat = sbWall ? 'dressing' : 'stonewall';
+        batcher.add(box(sx, h, sz, 1, 2, 3), wallMat,
           place(wx, y + h / 2, wz), { chunk, ao: wallAo(y) });
         // A coping is what stops a wall reading as a slab standing on edge.
         const [cw, cd] = pdx ? [PARTY_T + 0.16, PARTY_SPAN] : [PARTY_SPAN, PARTY_T + 0.16];
-        batcher.add(box(cw, 0.14, cd), 'stonewall',
+        batcher.add(box(cw, 0.14, cd), copeMat,
           place(wx, y + h + 0.07, wz), { chunk, ao: () => 0.95 });
         addCollider(wx - sx / 2, wx + sx / 2, wz - sz / 2, wz + sz / 2, y, y + h);
       }
@@ -7414,6 +7778,10 @@ function washingLine({ batcher, chunk, pos, rows, seed }) {
   });
   if (!ends[0] || !ends[1]) return false;
   const [p0, p1] = ends;
+  if (sbRows && footedHere({ level: Math.round(pos.y / LEVEL_H), x: Math.round(pos.x / CELL), z: Math.round(pos.z / CELL) })) {
+    sbWashingAcross({ batcher, chunk, y0: pos.y, p0: [p0.x, p0.y, p0.z], p1: [p1.x, p1.y, p1.z], seed });
+    return true;
+  }
   const sag = 0.18 + R(3) * 0.15;
   const mid = p0.clone().lerp(p1, 0.5).setY(pos.y + y - sag);
   const across = Math.abs(p1.x - p0.x) > Math.abs(p1.z - p0.z);
@@ -7442,6 +7810,110 @@ function washingLine({ batcher, chunk, pos, rows, seed }) {
     });
   }
   return true;
+}
+
+/** What a storybook stall in Midgaard may sell (not those set out in sprites diku3d has none of). */
+const SB_WARES = ['bread', 'fruit', 'greens', 'cheese', 'pots', 'cloth', 'fish', 'lamps', 'jugs', 'baskets', 'herbs', 'honey'];
+
+/** The shared storybook world, emptied, standing on ground at `y`. */
+function sbWorldAt(y) {
+  if (!sbWorld) sbWorld = new SbWorld({ seed: 'midgaard', city: true });
+  sbWorld.clearRecords();
+  sbWorld.heightAt = () => y;
+  return sbWorld;
+}
+
+/**
+ * A festoon across a lane: from an upper floor on one side to the one
+ * facing it, as washingLine finds its ends, 4.6-5.6 m up so nobody walks
+ * into a lantern. Its jars light themselves one by one as the evening comes
+ * on (sbglass.js sbFestoon) and throw no light of their own.
+ */
+function festoonAcross({ batcher, chunk, pos, rows, seed }) {
+  const R = (k) => hash3(Math.round(pos.x), Math.round(pos.z), k, Math.floor(seed * 9973));
+  // Somewhere along the lane where the houses on both sides are tall
+  // enough to hang it from: 4.3 m up at least, under both eaves.
+  let ends = null;
+  for (let t = 0; t < 6 && !ends; t++) {
+    const a = (R(10 + t) - 0.5) * 7;
+    const at = rows.map(({ houses }) => houses.find((q) => a >= q.s0 + 0.4 && a <= q.s1 - 0.4));
+    if (!at[0] || !at[1]) continue;
+    const top = Math.min(...at.map((h) => h.storeys[h.storeys.length - 1][1])) - 0.35;
+    if (top < 4.3) continue;
+    const y = 4.3 + R(20 + t) * (Math.min(top, 5.6) - 4.3);
+    ends = rows.map(({ F }, i) => {
+      const h = at[i];
+      const st = h.storeys.find(([ya, yb]) => y >= ya && y <= yb) || h.storeys[h.storeys.length - 1];
+      const fr = h.front(st[2]);
+      const o = fr.p.o + ((a - fr.p.a) / (fr.q.a - fr.p.a)) * (fr.q.o - fr.p.o);
+      const p = F.at(a, o);
+      return [p.x, pos.y + y, p.z];
+    });
+  }
+  if (!ends) return false;
+  // A hand's breadth off each wall, where its hook holds it.
+  const dx = ends[1][0] - ends[0][0]; const dz = ends[1][2] - ends[0][2]; const L = Math.hypot(dx, dz) || 1;
+  const p0 = [ends[0][0] + (dx / L) * 0.12, ends[0][1], ends[0][2] + (dz / L) * 0.12];
+  const p1 = [ends[1][0] - (dx / L) * 0.12, ends[1][1] + (R(5) - 0.5) * 0.6, ends[1][2] - (dz / L) * 0.12];
+  const world = sbWorldAt(pos.y);
+  sbFestoonLine(world, p0, p1, { sag: 0.05 + R(3) * 0.03, from: 0.15 + R(4) * 0.12, seed: Math.floor(R(6) * 5) });
+  flushToBatcher(world, batcher, chunk);
+  world.clearRecords();
+  return true;
+}
+
+/**
+ * A square of Midgaard's, dressed: a ring of festoons on four masts over its
+ * corners, the strings crossing its ways out 5.5 m up; and in a market,
+ * storybook stalls in its four quarters, their customers' side to the way
+ * through. Nothing goes where something already stands (`colliders`), within
+ * 1.8 m of a way out's line, or near the middle, where a body arrives.
+ */
+function dressSquare({ room, cell, pos, batcher, chunk, colliders, addCollider, sides }) {
+  const market = /\bmarket\b/i.test(room.name);
+  const R = (k) => hash3(cell.x, cell.z, cell.level, 800 + k);
+  const free = (x0, x1, z0, z1) => !colliders.some((c) => c.x1 > x0 && c.x0 < x1 && c.z1 > z0 && c.z0 < z1
+    && c.y1 > pos.y + 0.05 && c.y0 < pos.y + 2.4);
+  const world = sbWorldAt(pos.y);
+  let placed = 0;
+  if (market) {
+    for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      if (R(10 + sx + 2 * sz) < 0.15) continue;
+      // Long side along x, the customer to the way through along x.
+      const x = pos.x + sx * 3.9; const z = pos.z + sz * 4.75;
+      const x0 = x - 1.5; const x1 = x + 1.5; const z0 = z - 1.0; const z1 = z + 1.0;
+      if (!free(x0, x1, z0, z1)) continue;
+      const k = placed++;
+      sbStall(world, {
+        x, z, rot: sz > 0 ? Math.PI : 0, w: 2.7, d: 1.5,
+        cloth: SB_AWNINGS[Math.floor(R(20 + k) * SB_AWNINGS.length)], wares: SB_WARES[Math.floor(R(30 + k) * SB_WARES.length)],
+        light: R(40 + k) < 0.7, seed: k + 3,
+      });
+      addCollider(x - 1.45, x + 1.45, z - 0.95, z + 0.95, pos.y, pos.y + 2.4);
+    }
+  }
+  // The masts, where they find a clear corner, and the strings between them.
+  const masts = [];
+  for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+    const x = pos.x + sx * 5.7; const z = pos.z + sz * 5.7;
+    if (!free(x - 0.3, x + 0.3, z - 0.3, z + 0.3)) { masts.push(null); continue; }
+    masts.push(sbFestoonMast(world, { x, z, h: 5.8 + R(50 + masts.length) * 0.5 }));
+    addCollider(x - 0.22, x + 0.22, z - 0.22, z + 0.22, pos.y, pos.y + 6);
+  }
+  for (let i = 0; i < 4; i++) {
+    const a = masts[i]; const b = masts[(i + 1) % 4];
+    if (!a || !b) continue;
+    sbFestoonLine(world, a, b, { sag: 0.035, every: 0.85, from: 0.12 + 0.05 * i, seed: i + Math.floor(R(60) * 5) });
+  }
+  // And across, from corner to corner, where all four stand.
+  if (masts.every(Boolean) && R(61) < 0.6) {
+    sbFestoonLine(world, masts[0], masts[2], { sag: 0.025, every: 0.9, from: 0.18, seed: 2 });
+    sbFestoonLine(world, masts[1], masts[3], { sag: 0.025, every: 0.9, from: 0.2, seed: 4 });
+  }
+  void sides;
+  flushToBatcher(world, batcher, chunk);
+  world.clearRecords();
+  sbSquareExtras({ room, cell, pos, batcher, chunk, colliders, addCollider, hash3 });
 }
 
 /**
@@ -7753,10 +8225,17 @@ function buildLanes({ batcher, instances, layout, world, rooms, frontage, lifts,
   const plan = planStreets(straight, cellKey);
   tally.plan = plan;
   for (const [key, jobs] of roomRows) {
+    const rows = [];
     for (const job of jobs) {
       const face = plannedFace(plan, key, job.dir);
       if (face) tally.roomsBent++;
-      job.build(face || STRAIGHT);
+      rows[job.dir] = job.build(face || STRAIGHT);
+    }
+    // Across a room's street of Midgaard's, now and then a festoon.
+    const { level, x, z, chunk, pos } = jobs[0];
+    if (!sbRows || !pos || !footedHere({ level, x, z }) || hash3(x, z, level, 199) > 0.45) continue;
+    for (const [da, db] of [[0, 2], [1, 3]]) {
+      if (rows[da] && rows[db] && festoonAcross({ batcher, chunk, pos, rows: [rows[da], rows[db]], seed: hash3(x, z, level, 196) })) tally.festoons = (tally.festoons || 0) + 1;
     }
   }
 
@@ -7775,7 +8254,20 @@ function buildLanes({ batcher, instances, layout, world, rooms, frontage, lifts,
           for (const a of [-3.0, 3.0]) {
             if (hash3(x * 5 + d, z * 5 + Math.sign(a), level, 197) < 0.3) continue;
             const c = F.at(a + (hash3(x, z, d, 198) - 0.5) * 0.6, HALF - 1.35);
-            instances.add('market_stall', { x: c.x, y: pos.y, z: c.z, rotY: FACE_ROT[(d + 2) % 4] + Math.PI }, chunk);
+            if (sbRows && footedHere(cell)) {
+              // Midgaard's: a storybook stall (src/sb/props.js), its customer
+              // side to the lane, its wares set out under a striped awning.
+              const world = sbWorldAt(pos.y);
+              const [ex, , ez] = DIR_STEP[(d + 2) % 4];
+              const r = (q) => hash3(x * 5 + d, z * 5 + Math.sign(a), level, 300 + q);
+              sbStall(world, {
+                x: c.x, z: c.z, rot: Math.atan2(ex, ez), w: 2.7, d: 1.5,
+                cloth: SB_AWNINGS[Math.floor(r(1) * SB_AWNINGS.length)], wares: SB_WARES[Math.floor(r(2) * SB_WARES.length)],
+                light: r(3) < 0.6, seed: Math.floor(r(4) * 7),
+              });
+              flushToBatcher(world, batcher, chunk);
+              world.clearRecords();
+            } else instances.add('market_stall', { x: c.x, y: pos.y, z: c.z, rotY: FACE_ROT[(d + 2) % 4] + Math.PI }, chunk);
             const [sx, sz] = F.span(2.7, 1.8);
             addCollider(c.x - sx / 2, c.x + sx / 2, c.z - sz / 2, c.z + sz / 2, pos.y, pos.y + 2.4);
             tally.stalls++;
@@ -7832,9 +8324,16 @@ function buildLanes({ batcher, instances, layout, world, rooms, frontage, lifts,
         });
       }
     }
-    // Washing strung across from one upper floor to the one facing it.
+    // Washing strung across from one upper floor to the one facing it -- or,
+    // in Midgaard, as often a string of coloured glass lanterns (src/sb/props.js
+    // festoon) that light one by one as the evening comes on.
     for (const [da, db] of [[0, 2], [1, 3]]) {
-      if (!built[da] || !built[db] || hash3(x, z, level, 193) > 0.4) continue;
+      const h = hash3(x, z, level, 193);
+      if (built[da] && built[db] && h > 0.4 && h < 0.68 && sbRows && footedHere(cell)) {
+        if (festoonAcross({ batcher, chunk, pos, rows: [built[da], built[db]], seed: hash3(x, z, level, 195) })) tally.festoons = (tally.festoons || 0) + 1;
+        continue;
+      }
+      if (!built[da] || !built[db] || h > 0.4) continue;
       if (washingLine({ batcher, chunk, pos, rows: [built[da], built[db]], seed: hash3(x, z, level, 194) })) { tally.washing++; tally.lines.push([level, x, z, da]); }
     }
     // The corner between two ways through: a house, so a turn or a crossing
@@ -7842,7 +8341,7 @@ function buildLanes({ batcher, instances, layout, world, rooms, frontage, lifts,
     for (const [dirA, dirB] of [[0, 1], [1, 2], [2, 3], [3, 0]]) {
       if (!dirs.has(dirA) || !dirs.has(dirB)) continue;
       tally.corners++;
-      buildCornerHouse({ batcher, chunk, pos, dirA, dirB, cell, decor, addCollider, cut: turn ? CORNER_CUT : CORNER_CUT_JUNCTION });
+      buildCornerHouse({ batcher, chunk, pos, dirA, dirB, cell, decor, lights, addCollider, cut: turn ? CORNER_CUT : CORNER_CUT_JUNCTION });
     }
     // The barrels and crates against the new fronts, not out in the lane.
     const item = streetClutter.get(k);
@@ -7879,7 +8378,7 @@ function buildLanes({ batcher, instances, layout, world, rooms, frontage, lifts,
  * is about the spacing a gas-lit town ran to, and it takes the loaded world to
  * 105 lamps, Midgaard to 48.
  */
-function buildStreetLamp({ room, cell, pos, decor, lights, addCollider, instances = null, chunk = '0' }) {
+function buildStreetLamp({ room, cell, pos, decor, lights, addCollider, instances = null, chunk = '0', batcher = null }) {
   if (sectorOf(room) !== SECTOR.CITY) return;
   const sx = hash3(cell.x, cell.z, 1, 6) > 0.5 ? 1 : -1;
   const sz = hash3(cell.x, cell.z, 2, 7) > 0.5 ? 1 : -1;
@@ -7903,6 +8402,18 @@ function buildStreetLamp({ room, cell, pos, decor, lights, addCollider, instance
       intensity: 16, radius: 18, flicker: true, outdoor: true,
     });
     addCollider(lx - 0.15, lx + 0.15, lz - 0.15, lz + 0.15, pos.y, pos.y + 2.6);
+    return;
+  }
+  if (sbRows && batcher && !underground(pos.y) && room.areaFile === 'midgaard.are') {
+    const turn = Math.atan2(sz, -sx);
+    const armX = Math.cos(turn) * 0.34;
+    const armZ = -Math.sin(turn) * 0.34;
+    sbStreetLamp({ batcher, chunk, x: lx, y: pos.y, z: lz, turn });
+    lights.push({
+      x: lx + armX, y: pos.y + 3.85, z: lz + armZ, color: 0xffc182,
+      intensity: 26, radius: 26, flicker: true, outdoor: true,
+    });
+    addCollider(lx - 0.3, lx + 0.3, lz - 0.3, lz + 0.3, pos.y, pos.y + 4.2);
     return;
   }
   decor.push({ kind: 'lamp', x: lx, y: pos.y, z: lz });
@@ -8537,7 +9048,7 @@ const MERLON = 0.62;
 /** Deck height: clear of the 3.1 m opening, and out of reach from the road. */
 const BRIDGE_Y = 5.8;
 
-function buildGatehouse({ batcher, instances, chunk, pos, dir, addCollider }) {
+function buildGatehouse({ batcher, instances, chunk, pos, dir, addCollider, room = null, lights = null }) {
   const [dx, , dz] = DIR_STEP[dir];
   const along = dir === 1 || dir === 3;      // the wall line runs along z
   const out = HALF - 0.3;                    // the plane the door hangs in
@@ -8546,6 +9057,19 @@ function buildGatehouse({ batcher, instances, chunk, pos, dir, addCollider }) {
   // The modelled gatehouse (setpiece.py `build_gatehouse`): drum towers
   // standing out in front of the gate, the footbridge between them, the
   // curtain carried to the cell's edge. Its front faces the room.
+  if (sbRows && !underground(pos.y) && room?.areaFile === 'midgaard.are') {
+    const rotY = FACE_ROT[dir];
+    sbGatehouse({ batcher, chunk, pos, dir, lights });
+    for (const s of [-1, 1]) {
+      const [a, b] = s < 0 ? [-6.5, -1.9] : [1.9, 6.5];
+      localBox(addCollider, gx, pos.y, gz, rotY, a, b, -3.3, 1.3, 0, 12);
+      const [c, d] = s < 0 ? [-4.2, -DOOR_W / 2] : [DOOR_W / 2, 4.2];
+      localBox(addCollider, gx, pos.y, gz, rotY, c, d, -0.35, 2.75, 0, 9);
+      const [e, f] = s < 0 ? [-6.5, -4.2] : [4.2, 6.5];
+      localBox(addCollider, gx, pos.y, gz, rotY, e, f, 0.35, 2.75, 0, 8.4);
+    }
+    return;
+  }
   if (instances && instances.library.get('gatehouse')) {
     const rotY = FACE_ROT[dir];
     instances.add('gatehouse', { x: gx, y: pos.y, z: gz, rotY }, chunk);
@@ -15206,7 +15730,7 @@ const FILLER_GROUND = {
 };
 
 /** Scenery for an empty cell: houses along a street, trees along a path. */
-function buildFiller({ batcher, instances, model, faceRot, chunk, sector, bog, shire, x, y, z, seed, addCollider, lights, decor, walled = [], bare = false, off = false, winter = null }) {
+function buildFiller({ batcher, instances, model, faceRot, sbFace = -1, chunk, sector, bog, shire, x, y, z, seed, addCollider, lights, decor, walled = [], bare = false, off = false, winter = null }) {
   const GROUND = FILLER_GROUND;
   // A bog is what its rooms say, and so is everything between them. Half the
   // Old Marsh is sectored MOUNTAIN, and taken at its word that put an
@@ -15269,6 +15793,14 @@ function buildFiller({ batcher, instances, model, faceRot, chunk, sector, bog, s
         addCollider(x - w / 2, x + w / 2, z - d / 2, z + d / 2, y, y + ch);
         decor.push({ kind: 'windows', x, y, z, w, d, h: ch, seed: hash3(x, z, 0, 26), frame: 'timber' });
         if (hash3(x, z, 0, 27) > 0.45 && !underground(y)) decor.push({ kind: 'smoke', x, y: y + ch + cRoof, z });
+        break;
+      }
+      if (sbFace >= 0) {
+        if (Math.round(x / CELL) === 1 && Math.round(z / CELL) === 3 && Math.round(y / LEVEL_H) === 0) {
+          sbMarketClockTower({ batcher, chunk, x, y, z, w, d, faceDir: 2, addCollider, lights });
+        } else {
+          buildSbFiller({ batcher, chunk, x, y, z, face: sbFace, w, d, addCollider, lights, decor });
+        }
         break;
       }
       const tallH = 5.5 + seed * 6.5;

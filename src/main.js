@@ -13,6 +13,7 @@ import { planZones, layoutZone, zoneWorld, arrivalYaw, climateOf, HOME_AREAS, HO
 import { createZoneCard, levelsOf, firstLine } from './zonecard.js';
 import { collectResources, disposeZoneGraph } from './teardown.js';
 import { createMaterials, bakeJobs, runBake } from './textures.js';
+import { setSbHour, tickSbGlass } from './sbglass.js';
 import { bakeTextures } from './bakery.js';
 import { buildScene, CELL, LEVEL_H } from './build.js';
 import { populate } from './actors.js';
@@ -904,7 +905,7 @@ async function boot() {
   const raising = `${layout.cells.size} rooms of ${zone.name || 'the town'}`;
   await progress(bar.raise[0], 'raising the town', raising);
   let built = await buildScene(viewOf(zone), layout, materials, assets,
-    (fraction) => progress(along(bar.raise, fraction), null, raising), { clear: vistas.cellsOf(sites), hills: params.get('hills') !== 'off' });
+    (fraction) => progress(along(bar.raise, fraction), null, raising), { clear: vistas.cellsOf(sites), hills: params.get('hills') !== 'off', sb: params.get('sb') !== 'off' });
 
   const peopling = 'mobiles, their clothes and what they carry';
   await progress(bar.people[0], 'peopling the rooms', peopling);
@@ -1463,6 +1464,8 @@ async function boot() {
         (preset.sunIntensity * up * 0.55 + 1.2 * preset.env) / Math.PI);
     }
     renderer.toneMappingExposure = preset.exposure;
+    // The storybook houses' leaded glass (sbglass.js) lights by the same sun.
+    setSbHour({ elevation: preset.elevation, exposure: preset.exposure, haze: preset.haze });
     bloom.strength = preset.bloom;
     bloom.threshold = preset.bloomThreshold;
     stars.material.opacity = preset.stars;
@@ -2144,7 +2147,7 @@ async function boot() {
         await zoneCard.progress(CROSS_BAR.build[0]);
         t = performance.now();
         built = await buildScene(viewOf(zone), layout, materials, assets,
-          (fraction) => zoneCard.progress(along(CROSS_BAR.build, fraction)), { clear: vistas.cellsOf(sites), hills: params.get('hills') !== 'off' });
+          (fraction) => zoneCard.progress(along(CROSS_BAR.build, fraction)), { clear: vistas.cellsOf(sites), hills: params.get('hills') !== 'off', sb: params.get('sb') !== 'off' });
         timing.build = performance.now() - t;
         await zoneCard.progress(CROSS_BAR.populate[0]);
         t = performance.now();
@@ -2529,6 +2532,7 @@ async function boot() {
     last = now;
     elapsed += dt;
     fps += ((1 / Math.max(dt, 0.0001)) - fps) * 0.08;
+    tickSbGlass(elapsed); // a candle behind a storybook pane wavers
 
     if (!state.paused) player.update(dt);
     // The sky follows the mud's clock and barometer (game.js), or a server's:
