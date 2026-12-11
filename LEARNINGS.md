@@ -6,6 +6,57 @@ are promoted from, with the measurements that settled each one. Add to the
 top, date the section, keep the numbers: a finding without its measurement
 is an opinion.
 
+## 2026-12-11 — Midgaard storybook polish, lighting contrast, interiors & triangle diet
+
+An independent visual judge pass (126 screenshots across Midgaard at noon,
+dusk, night, and `?sb=off`) exposed 20 ranked faults. Measuring and fixing the
+actionable Midgaard items yielded five concrete findings:
+
+- **`house.js` silently clobbered `world.geo.lean = true`.** Both
+  `buildSbHouseRow` and `buildSbFiller` set `world.geo.lean = true` before
+  calling `sbHouse()`, where line 114 overwrote it with
+  `style.detail === 'lean'` (`false` when omitted), sweeping every half-timber
+  beam with 8-sided chamfered multi-segment profiles instead of 4-sided boxes.
+  Preserving `wasLean` when `style.detail` is undefined cut `wood` from
+  2,120,874 to 985,976 tris (-53.5%) and total scene triangles from 9,648,392
+  to 7,906,583 (-1.74M tris even after adding interior dressing and 3D ivy).
+- **Night's uniform orange wash came from `radius: 26` street lamps, not house
+  spill.** Live `LightPool.grid` mutation in `#3044` Poor Alley showed removing
+  all 709 `0xffa65a` house-spill lights barely darkened the lane, while
+  removing `0xffc182` street lamps (`intensity: 26, radius: 26`, boosted `2.6x`
+  after dark) dropped it dark immediately — neighbouring lamps 26 m apart
+  overlapped into a flat wash. Tightening Midgaard's `buildStreetLamp` to
+  `intensity: 16, radius: 13.5`, tightening window pools to `radius: 5.0`, and
+  enabling storybook wall lanterns (`style.lantern` in `buildSbHouseRow`, plus
+  entrances/gatehouses at `intensity: 7.0–7.5, radius: 9.5`) restored clear
+  golden light pools with moody dark gaps between lamps.
+- **Dusk window and lantern blackout came from diku3d's `9.5°` dusk sun.**
+  `TIMES.dusk.elevation` is `9.5°`, where the old `setSbGlassHour` curve gave
+  `uWindowGlow = 0.26` (~4% of `cityHour` panes lit) and `uNight = 0.14`
+  (leaving street lamps and festoons unlit). Shifting `setSbGlassHour` to `0.82`
+  at `9.5°` (~48% of panes lit, `0` above `18°`), `uNight` to `(15 - e) / 18`,
+  and lantern flame `aSb.y = 0.08` lit both facades and lanterns cleanly at
+  dusk while staying off at noon (`58°`).
+- **Gatehouse "voussoir spikes" were 12 cm deep dark radial slits.** In
+  `oldwork.js:464`, `0.006` rad gaps (`2.8 cm` wide, `12 cm` deep) between 15
+  `oldstone` voussoirs exposed unlit pitch-black radial side walls while the
+  front faces blended into the wall's own ashlar texture. Narrowing the gap to
+  `0.0012` rad, lowering relief to `0.075 m`, and switching to alternating
+  `freestone` (`0xefe6d6` / `0xd6cab6`) eliminated the spikes completely.
+- **Pavement, masonry scale, interiors, and verification.** Rebuilding `sbcobble`
+  with elliptical crowns, cohesive grey-brown granite tones, and wandering
+  courses; tightening `sbflagstone` joints and `sboldstone` courses (80 cm ->
+  43 cm); adding `sblimewash` interior plaster, `sbDayPane` leaded daylight
+  windows, oak wainscot, ceiling joists, and prose-faithful `sbDressInterior`
+  (checking `plan.clear`, `winSpans`, and torch clearance); replacing smooth
+  dark turret funnels with stepped `freestone` corbels; switching painted doors
+  off dark `planks` onto `paint`; implementing 3D stemmed `climber()` ivy/roses
+  and `sbAlleyExtras` — verified cleanly with all 15 Node checks passing,
+  `walkable.mjs --zones home` (19,772,192 steps, 0 refused),
+  `thirdperson.mjs` (5 places / 800 poses, 0 inside, 0 black, 0 feet),
+  18-room `zsweep.mjs` (0 interior/paving z-fighting), and `?sb=off`
+  (`sbMats: []`) + Shire/Sewer isolation checks.
+
 ## 2026-11-26 — vertical portals, bent corridors, and fleeing at full health
 
 Three player notes: Mud School's `#3711` down to the Cage Room and the Arena's

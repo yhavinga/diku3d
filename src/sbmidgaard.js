@@ -43,12 +43,39 @@ import { boxFlowers } from './sb/flora.js';
 import { STONE, STONE_DARK, VERDIGRIS, GILT, footAO, slit, archLight, ball, archRing } from './sb/oldkit.js';
 import { lanternCrown, lanternTower, TOWER_STYLES } from './sb/oldtowers.js';
 import { gatehouse as sbOldGatehouse } from './sb/oldwork.js';
-import { pavingFigure } from './sb/oldsteps.js';
+
+/**
+ * storybook's paving figure (oldsteps.js pavingFigure), its sixteen rays in two
+ * stones that both read as stone on diku3d's flags: the pale old stone, and a
+ * weathered grey-brown one where upstream lays dark slate -- on these sandstone
+ * flags its slate came out as flat black triangles. A brass boss at the heart.
+ */
+function compassRose(world, { x, z, y, r = 5.4, turn = 0 }) {
+  const { geo } = world;
+  const pale = { mat: 'oldstone', color: STONE, normal: [0, 1, 0], wobble: 0 };
+  const dark = { mat: 'oldstone', color: 0x9a9284, normal: [0, 1, 0], wobble: 0 };
+  geo.pushTRS([x, y, z], [0, turn, 0]);
+  const P = (rad, a, up = 0) => [Math.cos(a) * rad, up, -Math.sin(a) * rad];
+  const flat = (a, b, c, o) => geo.mesh([a, b, c], [(b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]) < 0 ? [0, 2, 1] : [0, 1, 2]], o);
+  const r0 = r * 0.27; const da = (Math.PI / 16) * 0.92;
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2; const long = i % 2 === 0;
+    flat(P(r0, a - da, 0.012), P(r0, a + da, 0.012), P(r * (long ? 0.87 : 0.63), a, 0.012), i % 4 === 0 ? dark : long ? pale : dark);
+    if (long && i % 4) flat(P(r0, a - da * 0.5, 0.016), P(r0, a + da * 0.5, 0.016), P(r * 0.6, a, 0.016), dark);
+  }
+  geo.lathe([[r, 0.016], [r * 0.91, 0.016]], { ...pale, segs: 32 });
+  geo.lathe([[r * 0.91, 0.014], [r * 0.885, 0.014]], { ...dark, segs: 32 });
+  geo.lathe([[r0, 0.02], [r0 * 0.8, 0.02]], { ...dark, segs: 24 });
+  geo.lathe([[r0 * 0.8, 0.02], [0.02, 0.02]], { ...pale, segs: 24 });
+  geo.lathe([[0.24, 0.02], [0.18, 0.06], [0.02, 0.085]], { mat: 'paint', color: 0xe2bd62, segs: 12, crease: 60, wobble: 0 });
+  geo.pop();
+}
 import {
   handcart, noticeBoard, tavernTable, washingAcross, pennant,
-  barrelAt, crateAt, sackAt, smallLantern, GLASS,
+  barrelAt, crateAt, sackAt, basketAt, jugAt, smallLantern, GLASS,
 } from './sb/props.js';
 import { bench, pump } from './sb/furniture.js';
+import { climber } from './sb/flora.js';
 import { DIR_STEP } from './are.js';
 
 const Y = [0, 1, 0];
@@ -57,7 +84,7 @@ const Z = [0, 0, 1];
 
 const INFILL = [TINT.cream, TINT.butter, TINT.rose, TINT.sage, TINT.sky, TINT.white, 0xf3dcae, 0xeccfb8];
 const TIMBERS = [TINT.timber, 0xcdb8a2, 0xc8a48c, 0xd8d0c6];
-const DOORS = [0x8a6244, 0x7a9a72, 0x7393ad, 0x94584a, 0xb08a5c];
+const DOORS = [0xd8a878, 0x5c7e56, 0x507290, 0x8c4236, 0xe0bc82, 0x4c6b64, 0xb8845c];
 const SHUTTERS = [TINT.doorGreen, TINT.doorBlue, 0x8a5a40, 0x7a3b2e, 0x6b6f4a];
 const ROOFS = [
   ['claytile', 0xffffff], ['claytile', 0xf2e2d6], ['claytile', 0xe8d6c8],
@@ -235,6 +262,8 @@ export function sbCornerHouse({ batcher, chunk, pos, dirA, dirB, cell, lights, c
     const pw = Math.max(0.2, f.w - pad0 - pad1);
     geo.box(pad0 + pw / 2, 0.18, 0.025, pw, 0.52, 0.06, { mat: groundMat === 'ashlar' ? 'freestone' : 'fieldstone', color: 0xeee4d2, skip: ['-y'] });
     geo.box(pad0 + pw / 2, 0.46, 0.035, pw + 0.02, 0.05, 0.08, { mat: 'flagstone', color: 0xddd2bf, skip: ['-y'] });
+    // Low dressed kerb/gutter strip tying the house plinth down into the street cobbles.
+    geo.box(pad0 + pw / 2, 0.016, 0.21, pw, 0.032, 0.32, { mat: 'oldstone', color: 0xaba295, skip: ['-y'] });
     geo.pop();
   }
 
@@ -330,7 +359,11 @@ export function sbCornerHouse({ batcher, chunk, pos, dirA, dirB, cell, lights, c
     const tRoof = R(19) < 0.45 ? 'copper' : roofMat;
     const tTint = tRoof === 'copper' ? VERDIGRIS : roofTint;
     geo.pushTRS([tm.x, 0, tm.z], [0, Math.PI / 8, 0]);
-    geo.lathe([[0.12, t0 - 0.9], [0.35, t0 - 0.55], [tr * 0.88, t0 - 0.12], [tr, t0 + 0.02]], { mat: 'planks', color: TINT.timberDark, segs: 8, crease: 50, ao: 0.7 });
+    geo.lathe([
+      [0.2, t0 - 0.85], [0.38, t0 - 0.72], [0.38, t0 - 0.58],
+      [tr * 0.72, t0 - 0.42], [tr * 0.72, t0 - 0.28],
+      [tr + 0.03, t0 - 0.12], [tr + 0.03, t0 + 0.02],
+    ], { mat: 'freestone', color: 0xe6decb, segs: 8, crease: 15, ao: 0.82 });
     geo.lathe([[tr, t0], [tr, t1]], { mat: 'stucco', color: tint, segs: 8, crease: 0, ao: 0.95 });
     for (const yy of [t0 + 0.08, y0 + gH + floorH[0], t1 - 0.08]) {
       geo.lathe([[tr, yy - 0.07], [tr + 0.04, yy - 0.05], [tr + 0.04, yy + 0.05], [tr, yy + 0.07]], { mat: 'timber', color: timberTint, segs: 8, crease: 50 });
@@ -350,10 +383,10 @@ export function sbCornerHouse({ batcher, chunk, pos, dirA, dirB, cell, lights, c
     chimney(world, { x: ch.x, z: ch.z, y0: y0 + h - 0.5, top: y0 + h + rise + 0.75, w: 0.85, d: 0.68, mat: R(21) < 0.7 ? 'brick' : 'pebble' });
   }
 
-  // Subtle warm outdoor glow from the corner house after dark.
+  // Subtle localized warm outdoor window-spill pool from the corner house after dark.
   if (lights && world.glows.length) {
-    const m = at(I - 1.3, I - 1.3);
-    lights.push({ x: m.x, y: y0 + 2.7, z: m.z, color: 0xffa65a, intensity: 2.0, radius: 7.0, flicker: false, outdoor: true });
+    const m = at(I - 1.1, I - 1.1);
+    lights.push({ x: m.x, y: y0 + 2.2, z: m.z, color: 0xffa65a, intensity: 1.7, radius: 5.0, flicker: false, outdoor: true });
   }
   flushToBatcher(world, batcher, chunk);
   world.clearRecords();
@@ -377,6 +410,121 @@ function roomEmblem(name) {
   return null;
 }
 
+/** What a Midgaard room is, by its name: decides its shopfront, palette and windows. */
+export function sbRoomRole(room) {
+  const name = room.name;
+  return {
+    isShop: /\b(shop|bakery|store|armoury|jeweller|leather|weapon|pet)\b/i.test(name),
+    isInn: /\b(inn|boar|reception|bar)\b/i.test(name),
+    isGuild: /\b(guild|swordsmen|thieves|cleric|mage|tournament|yard|sanctum)\b/i.test(name),
+    isCivic: /\b(mayor|waiting|cityguard|captain|jail)\b/i.test(name),
+    isJail: /\bjail\b/i.test(name),
+  };
+}
+
+/**
+ * Where `sbIndoorExterior` puts the ground-floor windows of a room, per side:
+ * `s` metres along the side from its middle (along `right` = [nz, 0, -nx] of
+ * the side's outward normal), the sill's height, the pane's width and height.
+ * The inside of the room puts its panes at the same places (`sbIndoorInterior`).
+ */
+export function sbWindowPlan({ room, sides, enclosed, hasBelow, SHELL }) {
+  const { isShop, isJail } = sbRoomRole(room);
+  const W = SHELL * 2;
+  const plan = [[], [], [], []];
+  for (let d = 0; d < 4; d++) {
+    const s = sides[d];
+    if (enclosed[d] || s?.kind === 'gate') continue;
+    const open = !!s && (s.kind === 'alley' || s.kind === 'portal');
+    if (open) {
+      for (const xc of [2.1, W - 2.1]) {
+        plan[d].push(isShop
+          ? { s: xc - SHELL, sill: 0.85, w: 2.1, h: 1.45, shop: true }
+          : { s: xc - SHELL, sill: 0.98, w: 1.35, h: 1.45 });
+      }
+    } else {
+      for (let i = 0; i < 3; i++) {
+        const xc = 2.1 + i * 3.6;
+        plan[d].push(isShop && i === 1 && !hasBelow
+          ? { s: xc - SHELL, sill: 0.85, w: 2.2, h: 1.45, shop: true }
+          : { s: xc - SHELL, sill: 0.98, w: isJail ? 0.85 : 1.25, h: isJail ? 1.0 : 1.45, jail: isJail });
+      }
+    }
+  }
+  return plan;
+}
+
+/**
+ * The inside of a storybook room's windows: the same panes as outside, at
+ * the same places, seen from the room -- daylight in leaded glass
+ * (sbglass.js sbDayPane), a timber reveal round each and a deep sill board
+ * to sit on. Everything stands within 0.13 m of the inner wall face, which is
+ * inside the wall's collider (it reaches 0.14 m into the room), so nobody
+ * walks into a reveal and the over-the-shoulder camera cannot end up in one.
+ * Returns the along-wall spans the windows take, per side, for the torches.
+ */
+export function sbIndoorInterior({ batcher, chunk, room, pos, sides, enclosed, hasBelow, ROOM, SHELL, CEIL, tall = null, stairDir = -1 }) {
+  const world = sbAt(pos.y);
+  world.geo.lean = true;
+  const { geo } = world;
+  const plan = sbWindowPlan({ room, sides, enclosed, hasBelow, SHELL });
+  const { isCivic, isJail } = sbRoomRole(room);
+  const stone = isCivic || isJail;
+  const trim = stone ? { mat: 'freestone', color: 0xe8dcc6 } : { mat: 'planks', color: TINT.timber };
+  const bars = { mat: stone ? 'iron' : 'timber', color: stone ? TINT.iron : TINT.timberDark };
+  const IN = ROOM / 2;
+  for (let d = 0; d < 4; d++) {
+    if (!plan[d].length) continue;
+    const [nx, , nz] = DIR_STEP[d];
+    const rx = nz; const rz = -nx;
+    // Facing into the room: normal -n, right -r, origin at the r = +IN end of the wall.
+    const origin = [pos.x + nx * IN + rx * IN, pos.y, pos.z + nz * IN + rz * IN];
+    geo.push(frameMatrix(origin, [-rx, 0, -rz], Y, [-nx, 0, -nz]));
+    for (const win of plan[d]) {
+      // Nothing behind a chimney breast, a gantry of bottles or a run of shelves:
+      // `tall` is build.js's floor plan, along each wall (along = -s here).
+      const a = -win.s;
+      if (tall && tall[d] && tall[d].some(([a0, a1]) => a + win.w / 2 + 0.15 > a0 && a - win.w / 2 - 0.15 < a1)) continue;
+      // Also clear corner chimney breasts / brick ovens mounted on an adjacent wall:
+      // on wall (d+1)%4, its low end (-IN) touches this wall's high end (+IN), and vice versa for (d+3)%4.
+      const adjHi = tall && tall[(d + 1) % 4]?.some(([a0]) => a0 < -IN + 2.1);
+      const adjLo = tall && tall[(d + 3) % 4]?.some(([, a1]) => a1 > IN - 2.1);
+      if (adjHi && a + win.w / 2 > IN - 1.85) continue;
+      if (adjLo && a - win.w / 2 < -IN + 1.85) continue;
+      // A flight of stairs climbs away from the middle of its wall (build.js STAIR_START): not through a pane.
+      if (d === stairDir && Math.abs(win.s) - win.w / 2 < 2.4) continue;
+      const u = IN - win.s;
+      const { w, h, sill } = win;
+      // Keep clear of the ceiling: a pane's head stays 0.4 m under it.
+      const hh = Math.min(h, CEIL - 0.4 - sill);
+      const x0 = u - w / 2; const x1 = u + w / 2;
+      geo.quad([x0, sill, 0.012], [x1, sill, 0.012], [x1, sill + hh, 0.012], [x0, sill + hh, 0.012], {
+        mat: 'daypane', color: [w, hh, 0], uv: [[0, 0], [w, 0], [w, hh], [0, hh]], wobble: 0,
+      });
+      // The reveal: two jambs and a head standing 0.11 m off the wall, splayed by nothing but shade.
+      const jw = 0.15; const dz = 0.11;
+      geo.box(x0 - jw / 2, sill + hh / 2, dz / 2, jw, hh + 0.12, dz, { ...trim, skip: ['-z'] });
+      geo.box(x1 + jw / 2, sill + hh / 2, dz / 2, jw, hh + 0.12, dz, { ...trim, skip: ['-z'] });
+      geo.box(u, sill + hh + 0.06 + 0.07, dz / 2, w + jw * 2 + 0.04, 0.14, dz, { ...trim, skip: ['-z'] });
+      // A sill board one can set a cup on, a little proud of the reveal.
+      geo.box(u, sill - 0.035, 0.065, w + jw * 2 + 0.12, 0.07, 0.13, { ...trim, skip: ['-z'] });
+      // One mullion and one transom; a jail's window is iron bars instead.
+      if (win.jail) {
+        for (let k = 1; k < 4; k++) geo.box(x0 + (w * k) / 4, sill + hh / 2, 0.035, 0.03, hh, 0.03, bars);
+      } else {
+        geo.box(u, sill + hh / 2, 0.03, 0.045, hh, 0.035, bars);
+        geo.box(u, sill + hh * 0.62, 0.03, w, 0.04, 0.035, bars);
+        if (win.shop) for (const k of [0.25, 0.75]) geo.box(x0 + w * k, sill + hh / 2, 0.03, 0.035, hh, 0.03, bars);
+      }
+    }
+    geo.pop();
+  }
+  flushToBatcher(world, batcher, chunk, { indoor: true });
+  world.clearRecords();
+  // What the windows take of each wall, along it from its middle in the wall's own `onWall` sense.
+  return plan.map((list) => list.map((win) => [win.s - win.w / 2 - 0.2, win.s + win.w / 2 + 0.2]));
+}
+
 /**
  * Builds the complete storybook exterior shell (walls from ±5.3 to ±5.7,
  * doorway surrounds & reveals, shop windows, jettied upper storey(s), steep
@@ -396,11 +544,7 @@ export function sbIndoorExterior({
   const { geo } = world;
   const R = (k) => hash3(room.vnum * 7 + cell.x, cell.z * 11 + k, cell.level, 411);
 
-  const isShop = /\b(shop|bakery|store|armoury|jeweller|leather|weapon|pet)\b/i.test(room.name);
-  const isInn = /\b(inn|boar|reception|bar)\b/i.test(room.name);
-  const isGuild = /\b(guild|swordsmen|thieves|cleric|mage|tournament|yard|sanctum)\b/i.test(room.name);
-  const isCivic = /\b(mayor|waiting|cityguard|captain|jail)\b/i.test(room.name);
-  const isJail = /\bjail\b/i.test(room.name);
+  const { isShop, isInn, isGuild, isCivic, isJail } = sbRoomRole(room);
 
   // Dimensions: inner skin ends at INNER = 5.3; outer wall face is SHELL = 5.7 (span W = 11.4).
   const INNER = ROOM / 2 + WALL_IN; // 5.3
@@ -506,7 +650,19 @@ export function sbIndoorExterior({
         geo.box(W / 2, DOOR_H + 0.18, 0.11, 0.34, 0.4, 0.22, { ...so, color: STONE });
         // Worn flagstone entrance apron bridging SHELL (5.7) out to the cobble alley edge (HALF=6.5).
         geo.box(W / 2, -0.02, 0.42, gap + 0.6, 0.05, 0.86, { mat: 'flagstone', color: 0xeae2d4, skip: ['-y'] });
+        // Low stone kerb strips flanking the entrance apron.
+        if (!hasBelow) {
+          geo.box((sideW - 0.3) / 2, 0.016, 0.21, sideW - 0.3, 0.032, 0.32, { mat: 'oldstone', color: 0xaba295, skip: ['-y'] });
+          geo.box(W - (sideW - 0.3) / 2, 0.016, 0.21, sideW - 0.3, 0.032, 0.32, { mat: 'oldstone', color: 0xaba295, skip: ['-y'] });
+        }
       }
+      geo.pop();
+    }
+
+    // Low stone kerb along closed free exterior faces on ground level.
+    if (!gap && freeDir[d] && !hasBelow) {
+      geo.push(frameMatrix(f.origin, f.right, Y, f.normal));
+      geo.box(W / 2, 0.016, 0.21, W, 0.032, 0.32, { mat: 'oldstone', color: 0xaba295, skip: ['-y'] });
       geo.pop();
     }
 
@@ -701,15 +857,27 @@ export function sbIndoorExterior({
     }
   }
 
-  // Warm outdoor spill light on the entrance face after dark.
-  if (lights && freeDir[mainDir]) {
+  // Wrought-iron wall lantern beside the main street entrance + localized warm pool after dark.
+  if (freeDir[mainDir] && !hasBelow) {
     const [nx, , nz] = DIR_STEP[mainDir];
-    lights.push({ x: pos.x + nx * (SHELL + 1.8), y: y0 + 2.8, z: pos.z + nz * (SHELL + 1.8), color: 0xffa65a, intensity: 2.5, radius: 8.5, flicker: false, outdoor: true });
+    const rx = nz; const rz = -nx;
+    const lx = pos.x + nx * (SHELL + 0.03) + rx * 2.0;
+    const lz = pos.z + nz * (SHELL + 0.03) + rz * 2.0;
+    const lamp = lantern(world, {
+      id: `door:${room.vnum}`, pos: [lx, y0 + 2.55, lz], normal: [nx, 0, nz], kind: 'wall', lit: true,
+    });
+    if (lights && lamp?.pos) {
+      lights.push({ x: lamp.pos[0], y: lamp.pos[1], z: lamp.pos[2], color: 0xffb366, intensity: 7.0, radius: 9.5, flicker: true, outdoor: true });
+    }
+  } else if (lights && freeDir[mainDir]) {
+    const [nx, , nz] = DIR_STEP[mainDir];
+    lights.push({ x: pos.x + nx * (SHELL + 1.2), y: y0 + 2.3, z: pos.z + nz * (SHELL + 1.2), color: 0xffa65a, intensity: 1.8, radius: 5.2, flicker: false, outdoor: true });
   }
 
   flushToBatcher(world, batcher, chunk);
   world.clearRecords();
 }
+
 
 // =========================================================================
 // 3. THE TEMPLE OF MIDGAARD (#3001) & ALTAR (#3054) CROWN
@@ -818,6 +986,7 @@ export function sbTempleCrown({ batcher, chunk, pos, yBase, lights }) {
   world.clearRecords();
 }
 
+
 /** Matching classical oldstone cornice + ribbed verdigris hip roof for #3054 Altar & #3002 Sanctum. */
 export function sbAltarRoof({ batcher, chunk, pos, yBase }) {
   const world = sbAt(yBase);
@@ -843,6 +1012,7 @@ export function sbAltarRoof({ batcher, chunk, pos, yBase }) {
   flushToBatcher(world, batcher, chunk);
   world.clearRecords();
 }
+
 
 // =========================================================================
 // 4. CITY CURTAIN WALLS, WALL TOWERS, GATEHOUSES & MARKET CLOCK TOWER
@@ -923,10 +1093,28 @@ export function sbTownWall({ batcher, chunk, wx, wz, y0, dir, wallH, len, seed }
       geo.box(mx, walkH + 1.84, ht - 0.26, step * 0.68, 0.12, 0.62, sd);
     }
   }
+  // Cascading 3D ivy draped down select stretches of Midgaard's curtain wall.
+  if (seed < 0.55) {
+    const c0 = 0.2 + 0.24 * seed;
+    const c1 = 0.64 + 0.22 * seed;
+    const where = (u, v) => Math.max(
+      1.2 - Math.abs(u - c0) / 0.12 - (1 - v) * 0.95,
+      1.15 - Math.abs(u - c1) / 0.14 - (1 - v) * 1.15,
+    );
+    climber(world, {
+      origin: [-len / 2, 1.0, ht + 0.02], right: [1, 0, 0], normal: [0, 0, 1],
+      w: len, h: walkH - 1.2, set: 'ivy', density: 1.35, size: 1.05, seed: Math.round(seed * 997) + 3, where,
+    });
+    climber(world, {
+      origin: [len / 2, 1.2, -ht - 0.02], right: [-1, 0, 0], normal: [0, 0, -1],
+      w: len, h: walkH - 1.4, set: 'ivy', density: 1.1, size: 0.95, seed: Math.round(seed * 997) + 19, where,
+    });
+  }
   geo.pop();
   flushToBatcher(world, batcher, chunk);
   world.clearRecords();
 }
+
 
 /**
  * Storybook battered round stone drum tower at the ends of Midgaard's city
@@ -994,6 +1182,7 @@ export function sbWallTower({ batcher, chunk, cx, cz, y0, dir, TH, seed }) {
   world.clearRecords();
 }
 
+
 /**
  * Storybook monumental city gatehouse for Midgaard's West & East Gates
  * (replacing gatehouse.glb while keeping its EXACT 6 colliders and 3.2x3.1 m
@@ -1058,12 +1247,22 @@ export function sbGatehouse({ batcher, chunk, pos, dir, lights }) {
   }
   geo.pop();
 
-  // Pennant on the gatehouse's ridge lantern crown + warm beacon light!
+  // Flanking wrought-iron wall lanterns on the gatehouse piers beside the arch.
+  geo.pushTRS([cx, y0, cz], [0, rot, 0]);
+  for (const s of [-1, 1]) {
+    lantern(world, {
+      id: `gate-wall:${Math.round(cx)},${Math.round(cz)}:${s}`,
+      pos: [s * 2.25, 3.15, 1.57], normal: [0, 0, 1], kind: 'wall', lit: true,
+    });
+  }
+  geo.pop();
+
+  // Pennant on the gatehouse's ridge lantern crown + warm archway & beacon lights.
   if (res?.lamp?.tip) {
     pennant(world, [res.lamp.tip[0], res.lamp.tip[1] - 0.12, res.lamp.tip[2]], { len: 2.3, w: 0.5, color: 0xa8483a, seed: Math.round(Math.abs(cx + cz)), staff: 0.12 });
   }
   if (lights) {
-    lights.push({ x: gx - dx * 0.8, y: y0 + 3.8, z: gz - dz * 0.8, color: 0xffb866, intensity: 14, radius: 14, flicker: true, outdoor: true });
+    lights.push({ x: gx - dx * 1.15, y: y0 + 3.45, z: gz - dz * 1.15, color: 0xffb866, intensity: 9.5, radius: 12, flicker: true, outdoor: true });
     if (res?.lamp?.pos) {
       lights.push({ x: res.lamp.pos[0], y: res.lamp.pos[1], z: res.lamp.pos[2], color: 0xffc068, intensity: 10, radius: 18, flicker: false, outdoor: true });
     }
@@ -1071,6 +1270,7 @@ export function sbGatehouse({ batcher, chunk, pos, dir, lights }) {
   flushToBatcher(world, batcher, chunk);
   world.clearRecords();
 }
+
 
 /**
  * Midgaard's Market Clock Tower (storybook oldtowers.js `lanternTower`, 'market'
@@ -1139,6 +1339,7 @@ export function sbMarketClockTower({ batcher, chunk, x, y, z, w, d, faceDir, add
   world.clearRecords();
 }
 
+
 // =========================================================================
 // 5. STREET LAMPS, WASHING LINES & SQUARE DRESSING
 // =========================================================================
@@ -1155,6 +1356,7 @@ export function sbStreetLamp({ batcher, chunk, x, y, z, turn = 0 }) {
   world.clearRecords();
 }
 
+
 /** Catenary washing line with iron wall rings & swaying linen shirts (replaces box washingLine in Midgaard). */
 export function sbWashingAcross({ batcher, chunk, y0, p0, p1, seed }) {
   const world = sbAt(y0);
@@ -1162,6 +1364,7 @@ export function sbWashingAcross({ batcher, chunk, y0, p0, p1, seed }) {
   flushToBatcher(world, batcher, chunk);
   world.clearRecords();
 }
+
 
 /**
  * Extra square life & craftsmanship for Midgaard's three central squares
@@ -1187,9 +1390,21 @@ export function sbSquareExtras({ room, cell, pos, batcher, chunk, colliders, add
   // Raised +0.024 m with a chamfered stone border ring so it sits crisp on cobbles with zero z-fighting.
   if (isMarketSq || isTempleSq) {
     const r = isMarketSq ? 5.1 : 4.7;
-    pavingFigure(world, { x: pos.x, z: pos.z, y: y0 + 0.024, r, turn: 0 });
+    compassRose(world, { x: pos.x, z: pos.z, y: y0 + 0.024, r, turn: 0 });
     // Thin chamfered outer kerb ring tying the medallion down to the cobbles.
     geo.lathe([[r + 0.14, 0], [r + 0.14, 0.026], [r - 0.06, 0.028]], { at: [pos.x, y0, pos.z], mat: 'oldstone', color: STONE_DARK, segs: 32, crease: 45 });
+  }
+
+  // 1b. Dressed stone threshold border course where flagged squares meet cobbled lanes.
+  const FLAGGED_ADJ = new Set([3001, 3005, 3014, 3025]);
+  for (let d = 0; d < 4; d++) {
+    const ex = room.exits?.[d];
+    if (!ex || FLAGGED_ADJ.has(ex.to)) continue;
+    const [nx, , nz] = DIR_STEP[d];
+    const alongX = d === 0 || d === 2;
+    const bx = pos.x + nx * 6.32;
+    const bz = pos.z + nz * 6.32;
+    geo.box(bx, y0 + 0.008, bz, alongX ? 8.8 : 0.44, 0.016, alongX ? 0.44 : 8.8, { mat: 'oldstone', color: 0xbab1a2, skip: ['-y'] });
   }
 
   // 2. Notice board on a free corner of Market Square or Temple Square.
@@ -1257,5 +1472,493 @@ export function sbSquareExtras({ room, cell, pos, batcher, chunk, colliders, add
   }
 
   flushToBatcher(world, batcher, chunk);
+  world.clearRecords();
+}
+
+// =========================================================================
+// 7. MIDGAARD INTERIOR DRESSING (shops, inns, guilds, civic halls, jail)
+// =========================================================================
+
+const WALL_FACE = [0, -Math.PI / 2, Math.PI, Math.PI / 2];
+
+/** Woven medieval floor carpet with outer border, gilt trim & center medallion (0.016 m proud). */
+function wovenRug(geo, cx, cz, y0, w, d, baseCol, borderCol, accentCol) {
+  geo.box(cx, y0 + 0.008, cz, w, 0.016, d, { mat: 'cloth', color: borderCol, skip: ['-y'] });
+  geo.box(cx, y0 + 0.012, cz, w - 0.32, 0.01, d - 0.32, { mat: 'cloth', color: accentCol, skip: ['-y'] });
+  geo.box(cx, y0 + 0.015, cz, w - 0.46, 0.008, d - 0.46, { mat: 'cloth', color: baseCol, skip: ['-y'] });
+  geo.box(cx, y0 + 0.017, cz, Math.min(w, d) * 0.34, 0.006, Math.min(w, d) * 0.34, { mat: 'cloth', color: accentCol, skip: ['-y'] });
+}
+
+/** Stocked oak wall shelving unit in local wall frame (+x along wall, +z into room, z >= 0.08 clears wainscot). */
+function wallShelfUnit(world, x, w, h, kind, seed) {
+  const { geo } = world;
+  const d = 0.38; const z0 = 0.08; const zc = z0 + d / 2;
+  const oak = { mat: 'planks', color: 0x9c724c };
+  const darkOak = { mat: 'timber', color: TINT.timberDark };
+  // Back board, side uprights, top cornice, plinth.
+  geo.box(x, h / 2, z0 + 0.015, w - 0.04, h - 0.06, 0.03, { mat: 'planks', color: 0x705036 });
+  for (const s of [-1, 1]) geo.box(x + s * (w / 2 - 0.03), h / 2, zc, 0.06, h, d, oak);
+  geo.box(x, h + 0.03, zc + 0.02, w + 0.08, 0.07, d + 0.06, darkOak);
+  geo.box(x, 0.06, zc, w, 0.12, d, darkOak);
+
+  const levels = [0.46, 0.92, 1.38, 1.84].filter((y) => y < h - 0.22);
+  let r = (seed * 7919 + 13) | 0;
+  const rnd = () => { r = (Math.imul(r, 1664525) + 1013904223) >>> 0; return r / 4294967296; };
+
+  for (let li = 0; li < levels.length; li++) {
+    const sy = levels[li];
+    geo.box(x, sy, zc, w - 0.08, 0.04, d - 0.02, oak);
+    const yTop = sy + 0.02;
+    const xMin = x - w / 2 + 0.14; const xMax = x + w / 2 - 0.14;
+    if (kind === 'bakery') {
+      // Golden crusty bread loaves, braided Danish pastries & earthenware flour crocks!
+      for (let gx = xMin + 0.08; gx < xMax - 0.06; gx += 0.28) {
+        if (li === 0 && rnd() < 0.35) {
+          jugAt(geo, [gx, yTop, zc], 0.26, 0x8a6444, rnd() * 6);
+        } else {
+          const loafCol = rnd() < 0.5 ? 0xd49442 : rnd() < 0.7 ? 0xc67c2e : 0xe4b45c;
+          geo.blob([gx, yTop + 0.06, zc + (rnd() - 0.5) * 0.06], 0.095, {
+            mat: 'paint', color: loafCol, detail: 1, lump: 0.16, scale: [1.25, 0.65, 0.85], seed: gx * 13 + li,
+          });
+        }
+      }
+    } else if (kind === 'magic') {
+      // Colored glass apothecary bottles, glowing vials & leather-bound grimoires.
+      const vialCols = [0x3c84c8, 0x4ca858, 0xc83e4e, 0xdca834, 0x8a52b8];
+      const bookCols = [0x6e2428, 0x264266, 0x2f5a38, 0x7c5c26, 0x4a2c5a];
+      if (li % 2 === 0) {
+        for (let gx = xMin + 0.04; gx < xMax - 0.04; gx += 0.16) {
+          if (rnd() < 0.15) continue;
+          const col = vialCols[Math.floor(rnd() * vialCols.length)];
+          const vh = 0.16 + rnd() * 0.12;
+          geo.cylinder(gx, yTop, zc + (rnd() - 0.5) * 0.08, 0.042, 0.032, vh, { mat: 'paint', color: col, segs: 7 });
+          geo.cylinder(gx, yTop + vh, zc, 0.018, 0.022, 0.04, { mat: 'paint', color: 0xc8b288, segs: 6 });
+        }
+      } else {
+        for (let gx = xMin; gx < xMax - 0.04; gx += 0.075) {
+          if (rnd() < 0.12) { gx += 0.06; continue; }
+          const bh = 0.22 + rnd() * 0.11;
+          geo.box(gx, yTop + bh / 2, zc, 0.055, bh, 0.22, { mat: 'paint', color: bookCols[Math.floor(rnd() * bookCols.length)] });
+        }
+      }
+    } else if (kind === 'books') {
+      const bookCols = [0x6e2824, 0x284464, 0x355c3c, 0x886a30, 0x523c2c, 0x7a4830];
+      for (let gx = xMin; gx < xMax - 0.04; gx += 0.072) {
+        if (rnd() < 0.12) { gx += 0.05; continue; }
+        const bh = 0.24 + rnd() * 0.1;
+        geo.box(gx, yTop + bh / 2, zc, 0.054, bh, 0.23, { mat: 'paint', color: bookCols[Math.floor(rnd() * bookCols.length)] });
+      }
+    } else if (kind === 'leather') {
+      // Rolled tanned hides stacked in warm brown/tan/ochre cylinders.
+      const hideCols = [0x8c5c36, 0xb88652, 0x6b4428, 0xd0ac78, 0x9c6e46];
+      for (let gx = xMin + 0.12; gx < xMax - 0.1; gx += 0.34) {
+        const col = hideCols[Math.floor(rnd() * hideCols.length)];
+        geo.pushTRS([gx, yTop + 0.075, zc], [0, 0, Math.PI / 2]);
+        geo.cylinder(0, -0.14, 0, 0.072, 0.072, 0.28, { mat: 'cloth', color: col, segs: 8, capBottom: true });
+        geo.pop();
+      }
+    } else if (kind === 'jeweller') {
+      // Crimson velvet shelf lining with gilded goblets & silver bowls.
+      geo.box(x, yTop + 0.008, zc, w - 0.1, 0.016, d - 0.04, { mat: 'cloth', color: 0x6c1d26, skip: ['-y'] });
+      for (let gx = xMin + 0.1; gx < xMax - 0.08; gx += 0.34) {
+        if (rnd() < 0.5) {
+          geo.lathe([[0.045, 0], [0.014, 0.07], [0.055, 0.16], [0.05, 0.21]], { at: [gx, yTop + 0.015, zc], mat: 'paint', color: GILT, segs: 8, crease: 50 });
+        } else {
+          geo.box(gx, yTop + 0.06, zc, 0.16, 0.09, 0.12, { mat: 'paint', color: 0x8a5228 });
+          geo.box(gx, yTop + 0.11, zc, 0.17, 0.02, 0.13, { mat: 'paint', color: GILT });
+        }
+      }
+    } else {
+      // General store / cafe: glazed jugs, folded cloth bolts, wooden canisters.
+      const clothCols = [0x8c3a32, 0x3b644e, 0x3c587a, 0xc8a464];
+      for (let gx = xMin + 0.1; gx < xMax - 0.08; gx += 0.32) {
+        if (rnd() < 0.45) {
+          jugAt(geo, [gx, yTop, zc], 0.28, rnd() < 0.5 ? 0x4a6278 : 0x5c724c, rnd() * 6);
+        } else {
+          geo.box(gx, yTop + 0.08, zc, 0.22, 0.16, 0.22, { mat: 'cloth', color: clothCols[Math.floor(rnd() * clothCols.length)] });
+        }
+      }
+    }
+  }
+}
+
+/** Oak weapon rack standing against a wall, stocked with steel swords & halberds. */
+function weaponRack(geo, x, w) {
+  const z0 = 0.09; const d = 0.42; const h = 1.65;
+  const oak = { mat: 'timber', color: 0x8a6442 };
+  const steel = { mat: 'iron', color: 0x8b929a };
+  for (const s of [-1, 1]) {
+    geo.box(x + s * (w / 2 - 0.05), h / 2, z0 + d / 2, 0.08, h, 0.08, oak);
+    geo.box(x + s * (w / 2 - 0.05), 0.05, z0 + d / 2, 0.1, 0.1, d, oak);
+  }
+  geo.box(x, 0.16, z0 + d / 2, w, 0.07, 0.16, oak);
+  geo.box(x, 1.15, z0 + d * 0.45, w, 0.07, 0.09, oak);
+  const n = Math.max(3, Math.floor(w / 0.28));
+  for (let i = 0; i < n; i++) {
+    const sx = x - w / 2 + 0.18 + ((w - 0.36) * i) / Math.max(1, n - 1);
+    if (i % 2 === 0) {
+      // Broadsword: pommel, grip, brass crossguard, steel blade.
+      geo.box(sx, 0.84, z0 + d * 0.5, 0.045, 1.02, 0.016, steel);
+      geo.box(sx, 1.35, z0 + d * 0.5, 0.2, 0.032, 0.032, { mat: 'paint', color: GILT });
+      geo.cylinder(sx, 1.36, z0 + d * 0.5, 0.018, 0.018, 0.2, { mat: 'planks', color: 0x5c3c24, segs: 6 });
+    } else {
+      // Halberd / spear.
+      geo.cylinder(sx, 0.18, z0 + d * 0.48, 0.018, 0.016, 1.75, { mat: 'timber', color: 0x7c5838, segs: 6 });
+      geo.box(sx, 1.98, z0 + d * 0.48, 0.14, 0.24, 0.016, steel);
+    }
+  }
+}
+
+/** Stacked wooden & iron-barred animal cages for the Pet Shop (#3031). */
+function petCageStack(geo, x, w) {
+  const z0 = 0.09; const d = 0.54;
+  const oak = { mat: 'planks', color: 0x9c744e };
+  const iron = { mat: 'iron', color: TINT.iron };
+  for (let tier = 0; tier < 2; tier++) {
+    const y0 = tier * 0.88;
+    const ch = 0.82;
+    geo.box(x, y0 + 0.04, z0 + d / 2, w, 0.08, d, oak);
+    geo.box(x, y0 + ch, z0 + d / 2, w, 0.06, d, oak);
+    geo.box(x, y0 + ch / 2, z0 + 0.02, w, ch, 0.04, oak);
+    for (const s of [-1, 1]) geo.box(x + s * (w / 2 - 0.03), y0 + ch / 2, z0 + d / 2, 0.06, ch, d, oak);
+    // Golden straw bedding inside the cage.
+    geo.box(x, y0 + 0.1, z0 + d / 2, w - 0.14, 0.06, d - 0.12, { mat: 'cloth', color: 0xc8a856, skip: ['-y'] });
+    // Front iron bars.
+    const nb = Math.max(5, Math.round(w / 0.14));
+    for (let i = 0; i <= nb; i++) {
+      const bx = x - w / 2 + 0.07 + ((w - 0.14) * i) / nb;
+      geo.box(bx, y0 + ch / 2, z0 + d - 0.02, 0.016, ch - 0.08, 0.016, iron);
+    }
+  }
+}
+
+/** Iron-banded oak strongbox / travel chest against a wall. */
+function oakChest(geo, x, w = 0.96, h = 0.56) {
+  const d = 0.52; const zc = 0.09 + d / 2;
+  geo.box(x, h * 0.42, zc, w, h * 0.78, d, { mat: 'planks', color: 0x8e6440 });
+  geo.box(x, h * 0.86, zc, w + 0.04, h * 0.16, d + 0.04, { mat: 'planks', color: 0x7c5434, chamfer: 0.02 });
+  for (const s of [-0.34, 0.34]) geo.box(x + s * w, h * 0.46, zc, 0.055, h * 0.88, d + 0.05, { mat: 'iron', color: TINT.iron });
+  geo.box(x, h * 0.74, zc + d / 2 + 0.025, 0.12, 0.12, 0.03, { mat: 'paint', color: GILT });
+}
+
+/** Wall-mounted heraldic Coat of Arms or crossed shields (depth <= 0.11 m, zero floor footprint). */
+function wallHeraldry(geo, x, y, kind) {
+  const z = 0.04;
+  if (kind === 'crest') {
+    // Crossed halberds behind the Midgaard Coat of Arms (compact height so it clears 2.9 m wall torches!).
+    for (const s of [-1, 1]) {
+      geo.beam([x - s * 0.44, y - 0.52, z], [x + s * 0.44, y + 0.54, z], 0.025, 0.025, { ...SWEPT, mat: 'timber', color: 0x6e4c30, up: Z, segs: 1 });
+      geo.box(x + s * 0.44, y + 0.54, z + 0.01, 0.12, 0.18, 0.016, { mat: 'iron', color: 0x8a929c });
+    }
+    // Heraldic shield: deep royal blue & crimson quarters, gold border & gilded town lantern emblem!
+    geo.box(x, y + 0.04, z + 0.03, 0.64, 0.70, 0.05, { mat: 'paint', color: GILT });
+    geo.box(x - 0.135, y + 0.19, z + 0.055, 0.26, 0.30, 0.02, { mat: 'paint', color: 0x264470 });
+    geo.box(x + 0.135, y + 0.19, z + 0.055, 0.26, 0.30, 0.02, { mat: 'paint', color: 0x8a282c });
+    geo.box(x - 0.135, y - 0.11, z + 0.055, 0.26, 0.28, 0.02, { mat: 'paint', color: 0x8a282c });
+    geo.box(x + 0.135, y - 0.11, z + 0.055, 0.26, 0.28, 0.02, { mat: 'paint', color: 0x264470 });
+    // Center gilded town lantern device.
+    geo.box(x, y + 0.04, z + 0.075, 0.15, 0.24, 0.025, { mat: 'paint', color: GILT });
+  } else {
+    // Pair of painted heater shields mounted in the Armoury / Weapon Shop / Guild.
+    const cols = [0x8c302c, 0x2c4e74];
+    for (let i = 0; i < 2; i++) {
+      const sx = x + (i === 0 ? -0.42 : 0.42);
+      geo.box(sx, y, z + 0.03, 0.52, 0.66, 0.04, { mat: 'paint', color: cols[i] });
+      geo.box(sx, y, z + 0.055, 0.54, 0.06, 0.02, { mat: 'iron', color: 0x8c949c });
+      geo.box(sx, y, z + 0.055, 0.06, 0.68, 0.02, { mat: 'iron', color: 0x8c949c });
+      ball(geo, [sx, y, z + 0.07], 0.07, { mat: 'paint', color: GILT });
+    }
+  }
+}
+
+/**
+ * Handcrafted, prose-faithful, collider-safe interior dressing for Midgaard's
+ * storybook rooms (shops, inns, guilds, Mayor's Office, Cityguard HQ, Captain's
+ * Office, Warehouse, Park Cafe, Jail). Strictly respects `plan.clear`,
+ * doorways, staircases, interior daylight windows (`winSpans`), and leaves the
+ * central walk & third-person camera corridor wide open.
+ */
+export function sbDressInterior({
+  batcher, chunk, room, pos, sides, plan, winSpans, ROOM, stairDir = -1, addCollider,
+}) {
+  if (!plan) return;
+  const v = room.vnum;
+  // Skip the marble Temple hall & altar (dressed by diku3d's temple shell) and airborne rooms.
+  if (v === 3001 || v === 3054 || v === 3057) return;
+  const y0 = pos.y;
+  const IN = ROOM / 2;
+  const world = sbAt(y0);
+  world.geo.lean = true;
+  const { geo } = world;
+  let placed = 0;
+
+  // Check if [along - w/2, along + w/2] on wall `d` overlaps any interior window in `winSpans[d]`.
+  const hitsWindow = (d, along, w) => {
+    const list = winSpans?.[d];
+    if (!list?.length) return false;
+    // winSpans[d] stores [s0, s1] in win.s coords; floorPlan's `along` = -s.
+    return list.some(([s0, s1]) => along + w / 2 > -s1 - 0.1 && along - w / 2 < -s0 + 0.1);
+  };
+
+  // Helper to claim a clear wall slot (optionally avoiding tall windows) and push wall-local frame.
+  const wallDirs = [0, 1, 2, 3].sort((a, b) => (sides[a] ? 1 : 0) - (sides[b] ? 1 : 0));
+  const tryWall = (w, depth, colH, tallProp, drawFn, preferDirs = wallDirs) => {
+    const candidates = [0, -2.6, 2.6, -1.6, 1.6, -3.4, 3.4, -3.8, 3.8];
+    for (const d of preferDirs) {
+      if (d === stairDir) continue;
+      const c = Math.round(Math.cos(WALL_FACE[d]));
+      const s = Math.round(Math.sin(WALL_FACE[d]));
+      for (const along of candidates) {
+        if (along - w / 2 < -IN + 0.25 || along + w / 2 > IN - 0.25) continue;
+        if (sides[d] && Math.abs(along) < 1.9 + w / 2) continue;
+        if (tallProp && hitsWindow(d, along, w)) continue;
+        const r = plan.rect(d, along - w / 2, along + w / 2, -IN, -IN + depth);
+        if (!plan.clear(r, 0.16)) continue;
+        plan.take(r);
+        if (addCollider && colH > 0.15) {
+          addCollider(pos.x + r.x0, pos.x + r.x1, pos.z + r.z0, pos.z + r.z1, y0, y0 + colH);
+        }
+        const origin = [pos.x + s * (-IN), y0, pos.z + c * (-IN)];
+        geo.push(frameMatrix(origin, [c, 0, -s], Y, [s, 0, c]));
+        drawFn(along, d);
+        geo.pop();
+        placed++;
+        return true;
+      }
+    }
+    return false;
+  };
+
+  // Wall-mounted decoration (depth <= 0.11 m, zero floor footprint, avoids windows & centered torches).
+  const tryWallMount = (w, yMid, drawFn, preferDirs = wallDirs) => {
+    const candidates = [0, -2.7, 2.7, -1.7, 1.7];
+    for (const d of preferDirs) {
+      if (d === stairDir) continue;
+      const c = Math.round(Math.cos(WALL_FACE[d]));
+      const s = Math.round(Math.sin(WALL_FACE[d]));
+      for (const along of candidates) {
+        if (along - w / 2 < -IN + 0.5 || along + w / 2 > IN - 0.5) continue;
+        if (sides[d] && Math.abs(along) < 1.9 + w / 2) continue;
+        if (hitsWindow(d, along, w)) continue;
+        // Skip over tall fittings already reaching 2.5 m on this wall.
+        if (plan.tall?.[d]?.some(([a0, a1]) => along + w / 2 > a0 && along - w / 2 < a1)) continue;
+        const origin = [pos.x + s * (-IN), y0, pos.z + c * (-IN)];
+        geo.push(frameMatrix(origin, [c, 0, -s], Y, [s, 0, c]));
+        drawFn(along, yMid);
+        geo.pop();
+        placed++;
+        return true;
+      }
+    }
+    return false;
+  };
+
+  // Corner prop cluster (barrels / crates / sacks) in wall-local coords, staying tightly under 0.85 m window sills!
+  const tryGoodsCluster = (kind) => tryWall(1.35, 0.82, 0.85, false, (along) => {
+    if (kind === 'bakery') {
+      sackAt(geo, [along - 0.34, 0, 0.36], 0.25, 0xd8ccb0);
+      sackAt(geo, [along + 0.04, 0, 0.42], 0.23, 0xcbbd9a);
+      basketAt(geo, [along + 0.42, 0, 0.38], 0.22, 0xd49442);
+    } else if (kind === 'barrels') {
+      barrelAt(geo, [along - 0.32, 0, 0.42], 0.27, 0.82, false);
+      barrelAt(geo, [along + 0.28, 0, 0.42], 0.27, 0.82, false);
+    } else if (kind === 'crates') {
+      crateAt(geo, [along - 0.32, 0, 0.42], 0.56, 0.08);
+      crateAt(geo, [along + 0.30, 0, 0.44], 0.50, -0.14);
+      crateAt(geo, [along - 0.24, 0.45, 0.40], 0.42, 0.22);
+    } else {
+      crateAt(geo, [along - 0.32, 0, 0.42], 0.52, 0.05);
+      barrelAt(geo, [along + 0.32, 0, 0.42], 0.25, 0.76, false);
+      sackAt(geo, [along + 0.02, 0, 0.62], 0.21);
+    }
+  });
+
+  // --- Role & room-specific interior craftsmanship ---
+  const name = room.name;
+  const rugSafe = stairDir < 0;
+
+  if (v === 3009 || /bakery/i.test(name)) {
+    // The Bakery: bread & pastry shelves + flour sacks & bread baskets.
+    tryWall(1.65, 0.48, 1.9, true, (ax) => wallShelfUnit(world, ax, 1.6, 1.9, 'bakery', v));
+    tryGoodsCluster('bakery');
+    tryGoodsCluster('bakery');
+  } else if (v === 3010 || /general store/i.test(name)) {
+    tryWall(1.75, 0.48, 1.9, true, (ax) => wallShelfUnit(world, ax, 1.7, 1.9, 'general', v));
+    tryWall(1.5, 0.48, 1.9, true, (ax) => wallShelfUnit(world, ax, 1.45, 1.9, 'general', v + 7));
+    tryGoodsCluster('mixed');
+    tryGoodsCluster('barrels');
+  } else if (v === 3011 || v === 3020 || /weapon|armour/i.test(name)) {
+    tryWall(1.65, 0.54, 1.85, true, (ax) => weaponRack(geo, ax, 1.6));
+    tryWall(1.5, 0.54, 1.85, true, (ax) => weaponRack(geo, ax, 1.45));
+    tryWallMount(1.5, 1.56, (ax, ym) => wallHeraldry(geo, ax, ym, 'shields'));
+    tryWall(1.05, 0.64, 0.6, false, (ax) => oakChest(geo, ax, 0.98, 0.58));
+    tryGoodsCluster('crates');
+  } else if (v === 3033 || /magic shop/i.test(name)) {
+    if (rugSafe) { wovenRug(geo, pos.x, pos.z, y0, 4.8, 3.8, 0x2a3b64, 0x1d2642, 0xc49c42); placed++; }
+    tryWall(1.75, 0.48, 1.9, true, (ax) => wallShelfUnit(world, ax, 1.7, 1.9, 'magic', v));
+    tryWall(1.55, 0.48, 1.9, true, (ax) => wallShelfUnit(world, ax, 1.5, 1.9, 'books', v + 3));
+    tryWall(1.05, 0.64, 0.6, false, (ax) => oakChest(geo, ax, 0.96, 0.56));
+  } else if (v === 3034 || /jewel/i.test(name)) {
+    if (rugSafe) { wovenRug(geo, pos.x, pos.z, y0, 5.2, 4.2, 0x74222a, 0x4c161c, 0xd4ac4c); placed++; }
+    tryWall(1.65, 0.48, 1.9, true, (ax) => wallShelfUnit(world, ax, 1.6, 1.9, 'jeweller', v));
+    tryWall(1.05, 0.64, 0.6, false, (ax) => oakChest(geo, ax, 0.96, 0.56));
+  } else if (v === 3035 || /leather/i.test(name)) {
+    tryWall(1.75, 0.48, 1.9, true, (ax) => wallShelfUnit(world, ax, 1.7, 1.9, 'leather', v));
+    tryWall(1.55, 0.48, 1.9, true, (ax) => wallShelfUnit(world, ax, 1.5, 1.9, 'leather', v + 5));
+    tryGoodsCluster('mixed');
+  } else if (v === 3031 || /pet shop/i.test(name)) {
+    tryWall(1.7, 0.66, 1.8, true, (ax) => petCageStack(geo, ax, 1.64));
+    tryWall(1.5, 0.66, 1.8, true, (ax) => petCageStack(geo, ax, 1.44));
+    tryGoodsCluster('bakery'); // straw/feed sacks & baskets
+  } else if (v === 3006) {
+    // Grunting Boar Inn Entrance: warm woven runner, oak hall bench, travel trunk & lantern.
+    wovenRug(geo, pos.x, pos.z + 0.6, y0, 5.0, 2.4, 0x762e26, 0x4e1e18, 0xc69e4a); placed++;
+    tryWall(1.65, 0.62, 0.85, false, (ax) => {
+      geo.pushTRS([ax, 0, 0.36]);
+      bench(world, { x: 0, z: 0, rot: 0, w: 1.55 });
+      geo.pop();
+    });
+    tryWall(1.05, 0.64, 0.6, false, (ax) => oakChest(geo, ax, 0.98, 0.56));
+    tryGoodsCluster('barrels');
+  } else if (v === 3007 || v === 3048 || /grunting boar|grubby inn|bar/i.test(name)) {
+    // Taverns & Guild Bars: extra coopered ale kegs & storage shelves.
+    tryGoodsCluster('barrels');
+    tryGoodsCluster(v === 3048 ? 'crates' : 'barrels');
+    tryWall(1.55, 0.48, 1.9, true, (ax) => wallShelfUnit(world, ax, 1.5, 1.9, 'general', v));
+  } else if (v === 3008 || v === 3050 || /defunct|warehouse/i.test(name)) {
+    // Defunct Reception & Abandoned Warehouse: stacked dusty crates, trunks & barrels.
+    tryGoodsCluster('crates');
+    tryGoodsCluster('crates');
+    tryGoodsCluster('barrels');
+    tryWall(1.05, 0.64, 0.6, false, (ax) => oakChest(geo, ax, 0.98, 0.56));
+    if (v === 3050) tryGoodsCluster('mixed');
+  } else if (v === 3138 || /mayor/i.test(name)) {
+    // Mayor's Office: grand burgundy-gold rug, tall ledger bookcases & Midgaard Coat of Arms!
+    if (rugSafe) { wovenRug(geo, pos.x, pos.z, y0, 5.4, 4.2, 0x762228, 0x481418, 0xd4ae4a); placed++; }
+    tryWall(1.75, 0.48, 1.92, true, (ax) => wallShelfUnit(world, ax, 1.7, 1.92, 'books', v));
+    tryWall(1.55, 0.48, 1.92, true, (ax) => wallShelfUnit(world, ax, 1.5, 1.92, 'books', v + 11));
+    tryWallMount(1.1, 1.54, (ax, ym) => wallHeraldry(geo, ax, ym, 'crest'), [0, 2, 1, 3]);
+    tryWall(1.05, 0.64, 0.6, false, (ax) => oakChest(geo, ax, 0.96, 0.56));
+  } else if (v === 3110 || v === 3142 || /cityguard|captain/i.test(name)) {
+    // Cityguard HQ & Captain's Office ("Midgaard Coat of Arms hanging on the north wall")!
+    if (rugSafe) { wovenRug(geo, pos.x, pos.z, y0, 5.2, 4.0, 0x263e64, 0x1a2842, 0xc8a446); placed++; }
+    tryWallMount(1.1, 1.54, (ax, ym) => wallHeraldry(geo, ax, ym, 'crest'), [0, 1, 3, 2]);
+    tryWall(1.6, 0.54, 1.85, true, (ax) => weaponRack(geo, ax, 1.55));
+    tryWall(1.05, 0.64, 0.6, false, (ax) => oakChest(geo, ax, 0.98, 0.58));
+    tryWall(1.5, 0.48, 1.92, true, (ax) => wallShelfUnit(world, ax, 1.45, 1.92, 'books', v));
+  } else if (v === 3137 || /waiting room/i.test(name)) {
+    if (rugSafe) { wovenRug(geo, pos.x, pos.z, y0, 5.4, 3.2, 0x5c342c, 0x3c201a, 0xc49c48); placed++; }
+    tryWall(1.6, 0.48, 1.9, true, (ax) => wallShelfUnit(world, ax, 1.55, 1.9, 'books', v));
+    tryWall(1.65, 0.62, 0.85, false, (ax) => {
+      geo.pushTRS([ax, 0, 0.36]);
+      bench(world, { x: 0, z: 0, rot: 0, w: 1.55 });
+      geo.pop();
+    });
+  } else if (v === 3106 || /cafe/i.test(name)) {
+    if (rugSafe) { wovenRug(geo, pos.x, pos.z, y0, 4.8, 3.8, 0x3b5c42, 0x263e2c, 0xc8a85c); placed++; }
+    tryWall(1.6, 0.48, 1.9, true, (ax) => wallShelfUnit(world, ax, 1.55, 1.9, 'bakery', v));
+    tryGoodsCluster('barrels');
+  } else if (v === 3143 || /jail/i.test(name)) {
+    // The Jail: wooden prisoner cot/bench & bucket.
+    tryWall(1.75, 0.72, 0.7, false, (ax) => {
+      geo.pushTRS([ax, 0, 0.4]);
+      bench(world, { x: 0, z: 0, rot: 0, w: 1.65 });
+      geo.pop();
+    });
+    tryGoodsCluster('barrels');
+  } else if (/cleric|mage|swordsmen|thieves|guild|sanctum|lab|yard/i.test(name)) {
+    if (/cleric/i.test(name)) {
+      if (rugSafe) { wovenRug(geo, pos.x, pos.z, y0, 5.0, 3.8, 0x2c4870, 0x1e304c, 0xd4b252); placed++; }
+      tryWall(1.65, 0.48, 1.92, true, (ax) => wallShelfUnit(world, ax, 1.6, 1.92, 'books', v));
+      tryWall(1.65, 0.62, 0.85, false, (ax) => {
+        geo.pushTRS([ax, 0, 0.36]);
+        bench(world, { x: 0, z: 0, rot: 0, w: 1.55 });
+        geo.pop();
+      });
+    } else if (/mage|lab/i.test(name)) {
+      if (rugSafe) { wovenRug(geo, pos.x, pos.z, y0, 4.8, 3.8, 0x3c2c58, 0x261c3a, 0xc6a248); placed++; }
+      tryWall(1.7, 0.48, 1.92, true, (ax) => wallShelfUnit(world, ax, 1.65, 1.92, 'magic', v));
+      tryWall(1.55, 0.48, 1.92, true, (ax) => wallShelfUnit(world, ax, 1.5, 1.92, 'books', v + 9));
+    } else if (/swordsmen/i.test(name)) {
+      tryWall(1.6, 0.54, 1.85, true, (ax) => weaponRack(geo, ax, 1.55));
+      tryWallMount(1.5, 1.56, (ax, ym) => wallHeraldry(geo, ax, ym, 'shields'));
+      tryGoodsCluster('barrels');
+    } else {
+      // Thieves' Guild: shadowy crates, barrels & locked strongbox.
+      tryGoodsCluster('crates');
+      tryWall(1.05, 0.64, 0.6, false, (ax) => oakChest(geo, ax, 0.98, 0.56));
+      tryGoodsCluster('barrels');
+    }
+  }
+
+  if (placed > 0) {
+    flushToBatcher(world, batcher, chunk, { indoor: true });
+  }
+  world.clearRecords();
+}
+
+/**
+ * Gritty medieval street life for Midgaard's narrow alleys & wall roads
+ * (Poor Alley #3044/#3024, Dark Alley #3026, Wall Road #3042/#3043/#3047):
+ *  - Weathered barrels, wooden crates & burlap sacks tucked tightly against
+ *    closed frontage walls (never narrowing the central 3.8 m walk lane);
+ *  - Overhead catenary washing lines strung between upper stories on alleys.
+ */
+export function sbAlleyExtras({ room, cell, pos, sides, batcher, chunk, colliders, addCollider, hash3 }) {
+  const y0 = pos.y;
+  const world = sbAt(y0);
+  world.geo.lean = true;
+  const { geo } = world;
+  const R = (k) => hash3(cell.x * 23 + room.vnum, cell.z * 29 + k, cell.level, 731);
+  const free = (x0, x1, z0, z1) => !colliders.some((c) => c.x1 > x0 && c.x0 < x1 && c.z1 > z0 && c.z0 < z1
+    && c.y1 > y0 + 0.05 && c.y0 < y0 + 2.4);
+
+  const isAlley = /\balley\b/i.test(room.name);
+  let placed = 0;
+
+  // 1. Tucked barrel / crate / sack clusters against non-exit house walls (2.48 m from center clears 3.3 m frontage colliders).
+  for (let d = 0; d < 4; d++) {
+    if (sides[d]) continue;
+    const [nx, , nz] = DIR_STEP[d];
+    const tx = nz; const tz = -nx;
+    let onWall = 0;
+    for (const shift of [2.6, -2.6, 0.6]) {
+      if (onWall >= 2) break;
+      const cx = pos.x + nx * 2.48 + tx * shift;
+      const cz = pos.z + nz * 2.48 + tz * shift;
+      if (!free(cx - 0.56, cx + 0.56, cz - 0.56, cz + 0.56)) continue;
+      if (R(d * 5 + onWall) < 0.5) {
+        barrelAt(geo, [cx - tx * 0.24, y0, cz - tz * 0.24], 0.26, 0.78, false);
+        crateAt(geo, [cx + tx * 0.26, y0, cz + tz * 0.26], 0.48, R(d * 5 + 2 + onWall) * 0.4);
+        sackAt(geo, [cx - nx * 0.22, y0, cz - nz * 0.22], 0.21);
+      } else {
+        crateAt(geo, [cx - tx * 0.22, y0, cz - tz * 0.22], 0.52, R(d * 5 + 3 + onWall) * 0.3);
+        sackAt(geo, [cx + tx * 0.28, y0, cz + tz * 0.28], 0.23);
+        barrelAt(geo, [cx + tx * 0.16, y0 + 0.42, cz + tz * 0.16], 0.22, 0.62, true);
+      }
+      addCollider(cx - 0.54, cx + 0.54, cz - 0.54, cz + 0.54, y0, y0 + 0.9);
+      placed++;
+      onWall++;
+    }
+  }
+
+  // 2. Overhead catenary washing lines strung between opposite upper stories on Poor Alley & Dark Alley!
+  if (isAlley) {
+    const ewAlley = sides[1] || sides[3];
+    for (let li = 0; li < 2; li++) {
+      const wy = y0 + 4.35 + li * 0.45 + R(11 + li) * 0.25;
+      const shift = li === 0 ? -2.4 : 2.6;
+      if (ewAlley) {
+        washingAcross(world, [pos.x + shift, wy, pos.z - 3.35], [pos.x + shift + 0.6, wy + 0.1, pos.z + 3.35], { seed: room.vnum * 7 + 1 + li * 13, hooks: true });
+      } else {
+        washingAcross(world, [pos.x - 3.35, wy, pos.z + shift], [pos.x + 3.35, wy + 0.1, pos.z + shift + 0.6], { seed: room.vnum * 7 + 2 + li * 13, hooks: true });
+      }
+      placed++;
+    }
+  }
+
+  if (placed > 0) {
+    flushToBatcher(world, batcher, chunk);
+  }
   world.clearRecords();
 }

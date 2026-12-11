@@ -23,7 +23,7 @@
 
 import * as THREE from 'three';
 import { Geo } from './builder.js';
-import { sbGlass, sbFestoon } from '../sbglass.js';
+import { sbGlass, sbFestoon, sbDayPane } from '../sbglass.js';
 
 const I = new THREE.Matrix4();
 
@@ -56,6 +56,7 @@ export const SURFACE = {
   sbbloom: { name: 'paint', gain: 1.0, piece: 0.15 },
   window: 'glass',
   festoon: 'festoon',
+  daypane: 'daypane',
   // Drawn by diku3d's own systems, or not at all.
   stain: null, plants: null, ivy: null, rose: null, hedge: null, leaves_linden: null, leaves_oak: null,
   crown_linden: null, crown_oak: null, lawn: null,
@@ -85,6 +86,7 @@ export function flushToBatcher(world, batcher, chunk, o = {}) {
   let triangles = 0;
   if (!batcher.materials.sbglass) batcher.materials.sbglass = sbGlass;
   if (!batcher.materials.sbfestoon) batcher.materials.sbfestoon = sbFestoon;
+  if (!batcher.materials.sbdaypane) batcher.materials.sbdaypane = sbDayPane;
   for (const { mat, geometry } of world.geo.build()) {
     const map = SURFACE[mat];
     if (map === undefined) {
@@ -94,7 +96,8 @@ export function flushToBatcher(world, batcher, chunk, o = {}) {
     if (map === null) continue;
     const geo = map === 'glass' ? glassGeometry(geometry, 'sbglass')
       : map === 'festoon' ? glassGeometry(geometry, 'sbfestoon')
-        : surfaceGeometry(geometry, map, batcher.materials, mat === 'cloth');
+        : map === 'daypane' ? glassGeometry(geometry, 'sbdaypane')
+          : surfaceGeometry(geometry, map, batcher.materials, mat === 'cloth');
     if (!geo) continue;
     triangles += geo.attributes.position.count / 3;
     batcher.add(geo.geometry ?? geo, geo.materialName ?? 'sbglass', I, { chunk, normals: true, keepUv: true, keepColor: true, indoor: o.indoor ?? false });
@@ -113,8 +116,8 @@ export function flushToBatcher(world, batcher, chunk, o = {}) {
     const uv = new Float32Array(n * 2);
     const aSb = new Float32Array(n * 2);
     for (let i = 0; i < n; i++) {
-      col[i * 3] = 1.0; col[i * 3 + 1] = 0.62; col[i * 3 + 2] = 0.16;
-      aSb[i * 2] = 0; aSb[i * 2 + 1] = 0.12;
+      col[i * 3] = 1.0; col[i * 3 + 1] = 0.65; col[i * 3 + 2] = 0.18;
+      aSb[i * 2] = 0; aSb[i * 2 + 1] = 0.08;
     }
     src.setAttribute('color', new THREE.BufferAttribute(col, 3));
     src.setAttribute('uv', new THREE.BufferAttribute(uv, 2));

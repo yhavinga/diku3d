@@ -21,8 +21,8 @@ const X = [1, 0, 0], Z = [0, 0, 1], NX = [-1, 0, 0], NZ = [0, 0, -1];
 const INFILL = [TINT.butter, TINT.rose, TINT.sage, TINT.sky, TINT.cream, TINT.white, 0xf3dcae, 0xeccfb8];
 const COTTAGE_TINTS = [TINT.cream, TINT.white, TINT.butter, TINT.rose, TINT.sage];
 const TIMBERS = [TINT.timber, 0xcdb8a2, 0xc8a48c, 0xd8d0c6];
-// Paint over boards: the board's own brown darkens whatever is laid on it, so these are lighter than they will look.
-const DOORS = [0x8a6244, 0x7a9a72, 0x7393ad, 0x94584a, 0xb08a5c];
+// Paint over doors: warm bare oaks use textured planks; muted greens, blues, teal and oxblood render as painted timber.
+const DOORS = [0xd8a878, 0x5c7e56, 0x507290, 0x8c4236, 0xe0bc82, 0x4c6b64, 0xb8845c];
 const SHUTTERS = [TINT.doorGreen, TINT.doorBlue, 0x8a5a40, 0x7a3b2e, 0x6b6f4a];
 const TILE_TINTS = [0xffffff, 0xf2e2d6, 0xe8d6c8, 0xfff2e2];
 const SHAKE_TINTS = [TINT.shake, TINT.shakeDark, 0xe2d8cc];
@@ -111,7 +111,7 @@ export function house(world, plot, seed, style = {}) {
     return { x: p.x, z: p.z, rot: p.rot, w: p.w, d: p.d, y, ...r };
   }, y);
   const wasLean = world.geo.lean;
-  world.geo.lean = style.detail === 'lean';
+  world.geo.lean = style.detail !== undefined ? style.detail === 'lean' : wasLean;
   try {
     if (kind !== 'town') return draw();
     // No old town house stands plumb: each has moved its own way, forward over the street more often than back.
@@ -576,8 +576,15 @@ function oriel(world, floors, bay, { tint, timberTint, roofMat, roofTint, phase,
   const wall = { mat: nogging ? 'brick' : plaster, color: nogging ? 0xffffff : tint };
   const to = { ...SWEPT, mat: 'timber', color: timberTint };
   geo.samePiece(() => {
-    // The corbel it rests on: boards sweeping in to the wall.
-    geo.mesh([[0, y0, od], [ow, y0, od], [ow - 0.22, y0 - 0.62, 0], [0.22, y0 - 0.62, 0], [0, y0, 0], [ow, y0, 0]], [[3, 2, 1, 0], [0, 4, 3], [1, 2, 5]], { mat: 'planks', color: TINT.timberDark, ao: 0.6 });
+    // Stepped timber sill plate & carved corbel brackets supporting the bay (replaces smooth dark funnel).
+    geo.box(ow / 2, y0 - 0.05, od / 2, ow + 0.06, 0.1, od + 0.04, { mat: 'timber', color: timberTint, ao: 0.72 });
+    geo.box(ow / 2, y0 - 0.14, od * 0.34, ow - 0.1, 0.09, od * 0.68, { mat: 'timber', color: timberTint, ao: 0.66 });
+    const nCorb = ow > 1.7 ? 3 : 2;
+    for (let i = 0; i < nCorb; i++) {
+      const cx = nCorb === 2 ? (i === 0 ? 0.18 : ow - 0.18) : 0.16 + ((ow - 0.32) * i) / (nCorb - 1);
+      geo.beam([cx, y0 - 0.56, 0.02], [cx, y0 - 0.08, od - 0.06], 0.11, 0.12, { ...to, up: Z, segs: 1 });
+      geo.box(cx, y0 - 0.58, 0.06, 0.13, 0.14, 0.12, { mat: 'timber', color: timberTint, ao: 0.65 });
+    }
     // Front and cheeks.
     geo.quad([0, y0, od], [ow, y0, od], [ow, y1, od], [0, y1, od], wall);
     geo.quad([0, y0, 0], [0, y0, od], [0, y1, od], [0, y1, 0], wall);
@@ -625,7 +632,13 @@ function cornerTurret(world, floors, { side, kind = 'round', w, d, Htop, tint, t
   // Turned by half a side, so that a flat side and not a corner looks down the street.
   geo.pushTRS([cx, 0, cz], [0, turn, 0]);
   geo.samePiece(() => {
-    geo.lathe([[0.16, y0 - 1.25], [0.34, y0 - 1.05], [R * 0.62, y0 - 0.5], [R * 0.96, y0 - 0.08], [R, y0 + 0.02]], { mat: 'planks', color: TINT.timberDark, segs, crease: 60, ao: 0.7 });
+    // Stepped carved stone corbel courses (architectural masonry, never a smooth dark funnel).
+    geo.lathe([
+      [0.24, y0 - 1.1], [0.46, y0 - 0.92], [0.46, y0 - 0.78],
+      [R * 0.68, y0 - 0.62], [R * 0.68, y0 - 0.46],
+      [R * 0.88, y0 - 0.30], [R * 0.88, y0 - 0.16],
+      [R + 0.03, y0 - 0.10], [R + 0.03, y0 + 0.02],
+    ], { mat: 'freestone', color: 0xe6decb, segs, crease: 15, ao: 0.82 });
     geo.lathe([[R, y0], [R, y1]], { mat: plaster, color: tint, segs, ao: 0.95, ...(eight ? { crease: 0 } : {}) });
     for (const yy of [y0 + 0.08, ...floors.slice(2).map((fl) => fl.y0), y1 - 0.1]) geo.lathe([[R, yy - 0.09], [R + 0.05, yy - 0.07], [R + 0.05, yy + 0.07], [R, yy + 0.09]], { mat: 'timber', color: timberTint, segs, crease: 50 });
     geo.lathe([[R - 0.02, y1 - 0.02], [R + 0.34, y1 - 0.12]], { mat: 'planks', color: TINT.timberDark, segs, ao: 0.5 });

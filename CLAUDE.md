@@ -939,9 +939,16 @@ choose.
   (`y = -2.4`), `sbTempleCrown`/`sbAltarRoof` start `+0.06 m` above `pos.y + CEIL`
   with `skip: ['-y']` to prevent ceiling z-fighting, and repetitive house/corner/
   indoor builders set `world.geo.lean = true` to avoid chamfered beam triangle
-  bloat. In `src/sb/bridge.js`, outdoor masonry must never map to diku3d's
-  `DIKU_BURIED` recipes (`brick`/`ashlar` carry `BURIED_MARK` and go black at
-  distance; map to `firebrick`/`dressing`/`sboldstone`).
+  bloat — and `src/sb/house.js` must preserve `wasLean` when `style.detail` is
+  omitted (otherwise `style.detail === 'lean'` evaluates false and inflates
+  `wood` by ~1.13M triangles). In `src/sb/bridge.js`, outdoor masonry must never
+  map to diku3d's `DIKU_BURIED` recipes (`brick`/`ashlar` carry `BURIED_MARK`
+  and go black at distance; map to `firebrick`/`dressing`/`sboldstone`).
+  Diku3d's `dusk` preset sits at sun `elevation = 9.5°`, so `src/sbglass.js`
+  maps `uWindowGlow` (~0.82) and `festoonUniforms.uNight` (~0.31, flames
+  `aSb.y = 0.08`) to light ~48% of windows and all street/wall lanterns at dusk;
+  Midgaard street lamps use `radius: 13.5` (not `26`) so `LightPool`'s `2.6x`
+  night boost produces pools of light rather than a uniform orange wash.
 
 ## merc21
 

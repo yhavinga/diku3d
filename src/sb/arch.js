@@ -581,6 +581,10 @@ export function doorOn(world, f, at, o = {}) {
   const kind = o.arched ? 'plank' : (o.kind ?? 'plank');
   if (!['plank', 'panel', 'glazed'].includes(kind)) throw new Error(`arch.js: no door of kind "${kind}"; there are plank, panel and glazed`);
   const base = toLinear(tint);
+  // Painted doors (green, slate blue, teal, oxblood) use `paint` so dark oak planks don't crush them to black;
+  // bare wood doors stay on `planks` with lifted grain visibility.
+  const isPainted = base[1] > base[0] * 0.9 || base[2] > base[1] * 0.9 || base[0] > base[1] * 2.1;
+  const doorMat = isPainted ? 'paint' : 'planks';
   const origin = [f.origin[0] + f.right[0] * at[0], f.origin[1] + at[1], f.origin[2] + f.right[2] * at[0]];
   geo.push(frameMatrix(origin, f.right, Y, f.normal));
   const seed = placeHash(geo.toWorld([0, 0, 0]));
@@ -589,22 +593,22 @@ export function doorOn(world, f, at, o = {}) {
     // door set in the wall's own plane would be buried in it to the knee.
     const hw = w / 2, zl = 0.12, sy = o.arched ? h - hw : h;
     // Where boots and rain reach, the paint has gone and the wood shows grey.
-    const worn = base.map((v, i) => v * 0.5 + [0.3, 0.27, 0.23][i] * 0.5);
+    const worn = base.map((v, i) => v * 0.55 + [0.32, 0.29, 0.25][i] * 0.45);
     const rows = [0, 0.32, Math.min(1.0, sy * 0.6), sy];
     geo.grid(2, 3, (u, v) => [(u - 0.5) * w, rows[Math.round(v * 3)], zl], {
-      mat: 'planks', wobble: 0, uvFn: (u, v) => [u * w + seed * 3, rows[Math.round(v * 3)]],
+      mat: doorMat, wobble: 0, uvFn: (u, v) => [u * w + seed * 3, rows[Math.round(v * 3)]],
       colors: (p) => (p[1] < 0.01 ? worn : base),
     });
     if (o.arched) {
       const arc = [];
       for (let i = 0; i <= 10; i++) { const a = (i / 10) * Math.PI; arc.push([Math.cos(a) * hw, sy + Math.sin(a) * hw, zl]); }
-      geo.mesh([[0, sy, zl], ...arc], arc.slice(1).map((_, i) => [0, 1 + i, 2 + i]), { mat: 'planks', color: base, wobble: 0, uv: (p) => [p[0] + hw + seed * 3, p[1]] });
+      geo.mesh([[0, sy, zl], ...arc], arc.slice(1).map((_, i) => [0, 1 + i, 2 + i]), { mat: doorMat, color: base, wobble: 0, uv: (p) => [p[0] + hw + seed * 3, p[1]] });
     }
     // Nothing on the door takes part in the slow wobble: its parts lie millimetres apart and must stay in their order.
     const io = { mat: 'iron', color: TINT.iron, wobble: 0 };
     if (kind === 'plank') {
-      const trim = o.trim !== undefined ? toLinear(o.trim) : base.map((v) => v * 0.66);
-      const lo = { mat: 'planks', color: trim, wobble: 0 };
+      const trim = o.trim !== undefined ? toLinear(o.trim) : base.map((v) => v * 0.78);
+      const lo = { mat: doorMat, color: trim, wobble: 0 };
       const leaves = w > 1.7 ? [[-hw, -0.008, 1], [0.008, hw, -1]] : [[-hw, hw, 1]];
       const ledges = [0.26, sy - (o.arched ? 0.06 : 0.3)];
       for (const [x0, x1, hinge] of leaves) {
@@ -622,8 +626,8 @@ export function doorOn(world, f, at, o = {}) {
       if (leaves.length > 1) geo.box(0, sy / 2, zl + 0.002, 0.016, sy, 0.004, { mat: 'paint', color: 0x0e0b09, wobble: 0 });
     } else {
       // Stiles and rails stand proud of the panels they hold.
-      const panel = o.trim !== undefined ? toLinear(o.trim) : base.map((v) => v * 0.66);
-      const fo = { mat: 'planks', color: base, wobble: 0 }, zf = zl + 0.02, st = 0.105, lock = 0.92;
+      const panel = o.trim !== undefined ? toLinear(o.trim) : base.map((v) => v * 0.78);
+      const fo = { mat: doorMat, color: base, wobble: 0 }, zf = zl + 0.02, st = 0.105, lock = 0.92;
       for (const sx of [-1, 1]) geo.box(sx * (hw - st / 2), h / 2, zf, st, h, 0.04, fo);
       for (const [y, t] of [[0.1, 0.2], [lock, 0.15], [h - 0.055, 0.11]]) geo.box(0, y, zf, w - 2 * st, t, 0.04, fo);
       geo.box(0, (0.2 + lock - 0.075) / 2, zf, 0.09, lock - 0.275, 0.04, fo);
@@ -631,14 +635,14 @@ export function doorOn(world, f, at, o = {}) {
       geo.box(0, (top[0] + top[1]) / 2, zf, 0.09, top[1] - top[0], 0.04, fo);
       for (const sx of [-1, 1]) {
         const cx = sx * (0.045 + pw / 2);
-        geo.box(cx, (0.2 + lock - 0.075) / 2, zl + 0.003, pw, lock - 0.275, 0.006, { mat: 'planks', color: panel, wobble: 0 });
+        geo.box(cx, (0.2 + lock - 0.075) / 2, zl + 0.003, pw, lock - 0.275, 0.006, { mat: doorMat, color: panel, wobble: 0 });
         if (kind === 'glazed') {
           const x0 = cx - pw / 2, y0 = top[0], ph = top[1] - top[0];
           geo.quad([x0, y0, zl + 0.004], [x0 + pw, y0, zl + 0.004], [x0 + pw, y0 + ph, zl + 0.004], [x0, y0 + ph, zl + 0.004], {
             mat: 'window', color: [pw, ph, 1], uv: [[0, 0], [pw, 0], [pw, ph], [0, ph]], wobble: 0,
             e: [o.phase ?? (world.cityGlass ? cityHour(placeHash([seed, sx, 1], 7)) : 0.2 + 0.5 * placeHash([seed, sx, 1], 7)), seed],
           });
-        } else geo.box(cx, (top[0] + top[1]) / 2, zl + 0.003, pw, top[1] - top[0], 0.006, { mat: 'planks', color: panel, wobble: 0 });
+        } else geo.box(cx, (top[0] + top[1]) / 2, zl + 0.003, pw, top[1] - top[0], 0.006, { mat: doorMat, color: panel, wobble: 0 });
       }
       // A knob on its rose, and the keyhole under it.
       geo.blob([hw - st / 2, lock + 0.1, zf + 0.021], 0.036, { ...io, detail: 1, lump: 0, scale: [1, 1, 0.22] });

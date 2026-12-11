@@ -457,11 +457,12 @@ export function gatehouse(world, { id, x, z, rot = 0, y, w = 9, d = 8, h = 13.5,
     const poly = [[-w / 2, -foot], [-r, -foot], [-r, sy], ...arc.reverse(), [r, sy], [r, -foot], [w / 2, -foot], [w / 2, h], [-w / 2, h]];
     geo.at([0, 0, -d / 2], () => geo.extrude(poly, d, { ...so, back: true, ao: footAO(y - 0.2, 2.2), wobble: 0.02 }));
     // The ring of the arch on both faces, a string course, and a moulding under the eaves.
-    for (const [zf, back] of [[d / 2, false], [-d / 2 - 0.12, true]]) {
+    // Tight 3 mm radial joints + dressed freestone relief (0.075 m) so voussoirs read cleanly without black radial slits.
+    for (const [zf, back] of [[d / 2, false], [-d / 2 - 0.075, true]]) {
       for (let i = 0; i < 15; i++) {
-        const a0 = (i / 15) * Math.PI + 0.006, a1 = ((i + 1) / 15) * Math.PI - 0.006, ro = r + (i === 7 ? 0.62 : 0.46);
+        const a0 = (i / 15) * Math.PI + 0.0012, a1 = ((i + 1) / 15) * Math.PI - 0.0012, ro = r + (i === 7 ? 0.56 : 0.44);
         const ring = (a, rad) => [Math.cos(a) * rad, sy + Math.sin(a) * rad];
-        geo.at([0, 0, zf], () => geo.extrude([ring(a0, r - 0.03), ring(a0, ro), ring(a1, ro), ring(a1, r - 0.03)], 0.12, { ...so, color: i % 2 ? STONE : STONE_DARK, back, front: !back }));
+        geo.at([0, 0, zf], () => geo.extrude([ring(a0, r - 0.02), ring(a0, ro), ring(a1, ro), ring(a1, r - 0.02)], 0.075, { mat: 'freestone', color: i % 2 ? 0xefe6d6 : 0xd6cab6, back, front: !back }));
       }
     }
     for (const yy of [archH + 1.5, h - 0.3]) geo.box(0, yy, 0, w + 0.24, 0.26, d + 0.24, { ...so, color: STONE_DARK, skip: ['-y'], chamfer: 0.05 });

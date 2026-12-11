@@ -34,11 +34,14 @@ import { house as sbHouse } from './sb/house.js';
 import { flushToBatcher } from './sb/bridge.js';
 import { stall as sbStall, festoon as sbFestoonLine, festoonMast as sbFestoonMast, AWNINGS as SB_AWNINGS } from './sb/props.js';
 import { boat as sbBoat, mooringPole as sbMooringPole } from './sb/boats.js';
+import { climber as sbClimber } from './sb/flora.js';
 import {
-  sbCornerHouse, sbIndoorExterior, sbTempleCrown, sbAltarRoof,
+  sbCornerHouse, sbIndoorExterior, sbIndoorInterior, sbWindowPlan, sbTempleCrown, sbAltarRoof,
   sbTownWall, sbWallTower, sbGatehouse, sbMarketClockTower,
-  sbStreetLamp, sbWashingAcross, sbSquareExtras,
+  sbStreetLamp, sbWashingAcross, sbSquareExtras, sbDressInterior, sbAlleyExtras,
 } from './sbmidgaard.js';
+/** Panelling in a storybook room stops under the window sills (sbmidgaard.js sbWindowPlan: 0.85 m). */
+const SB_WAINSCOT_H = 0.8;
 
 export const CELL = 13;         // grid pitch; rooms sit two cells apart
 export const ROOM = 10;         // interior span of an indoor room
@@ -2429,6 +2432,8 @@ function buildRiver({ plan, layout, rooms, batcher, instances, chunkOf, addColli
     const px = c.x * CELL; const pz = c.z * CELL;
     const y0 = c.level * LEVEL_H;
     const bed = y0 - RIVER_DROP;
+    // Midgaard's quays, parapets, bridge and culvert are the town wall's pale old work.
+    const STONE = sbRows && !underground(y0) && footedHere(c) ? 'sboldstone' : 'stonewall';
     sunkRects.push({ x0: px - HALF, x1: px + HALF, z0: pz - HALF, z1: pz + HALF, y: y0 });
     // A rect in this cell's frame against side `d`: `a0..a1` along the side,
     // `b0..b1` in from the centre towards it.
@@ -2494,7 +2499,7 @@ function buildRiver({ plan, layout, rooms, batcher, instances, chunkOf, addColli
     for (let d = 0; d < 4; d++) {
       if (!quayed(d)) continue;
       const [a0, a1] = span(d, QUAY_T);
-      if (!banks.includes(d)) solid(rect(d, a0, a1, HALF - QUAY_T, HALF), bed - SLAB, y0 - 0.012, 'stonewall', { opts: { ao: wallAo(bed) } });
+      if (!banks.includes(d)) solid(rect(d, a0, a1, HALF - QUAY_T, HALF), bed - SLAB, y0 - 0.012, STONE, { opts: { ao: wallAo(bed) } });
       // Nothing to hold back where a room's own wall stands.
       const info = neighbour(d);
       if (info && !info.openAir) continue;
@@ -2503,7 +2508,7 @@ function buildRiver({ plan, layout, rooms, batcher, instances, chunkOf, addColli
       for (const [g0, g1] of [...gaps(d), [p1, p1]].sort((m, n) => m[0] - n[0])) {
         if (g0 > from) {
           const r = rect(d, from, g0, HALF - PARAPET_T, HALF);
-          solid(r, y0 - 0.012, y0 + PARAPET_H, 'stonewall', { collide: false, opts: { ao: wallAo(y0) } });
+          solid(r, y0 - 0.012, y0 + PARAPET_H, STONE, { collide: false, opts: { ao: wallAo(y0) } });
           addCollider(r.x0, r.x1, r.z0, r.z1, y0, y0 + PARAPET_HOLD);
         }
         from = Math.max(from, g1);
@@ -2518,9 +2523,9 @@ function buildRiver({ plan, layout, rooms, batcher, instances, chunkOf, addColli
       if (plan.has(`${c.level}:${c.x + dx + ex},${c.z + dz + ez}`)) continue;
       const sx = dx + ex; const sz = dz + ez;
       const cxp = px + sx * (HALF - QUAY_T / 2); const czp = pz + sz * (HALF - QUAY_T / 2);
-      solid({ x0: cxp - QUAY_T / 2, x1: cxp + QUAY_T / 2, z0: czp - QUAY_T / 2, z1: czp + QUAY_T / 2 }, bed - SLAB, y0 - 0.012, 'stonewall');
+      solid({ x0: cxp - QUAY_T / 2, x1: cxp + QUAY_T / 2, z0: czp - QUAY_T / 2, z1: czp + QUAY_T / 2 }, bed - SLAB, y0 - 0.012, STONE);
       const qx = px + sx * (HALF - PARAPET_T / 2); const qz = pz + sz * (HALF - PARAPET_T / 2);
-      solid({ x0: qx - PARAPET_T / 2, x1: qx + PARAPET_T / 2, z0: qz - PARAPET_T / 2, z1: qz + PARAPET_T / 2 }, y0 - 0.012, y0 + PARAPET_H, 'stonewall', { collide: false });
+      solid({ x0: qx - PARAPET_T / 2, x1: qx + PARAPET_T / 2, z0: qz - PARAPET_T / 2, z1: qz + PARAPET_T / 2 }, y0 - 0.012, y0 + PARAPET_H, STONE, { collide: false });
       addCollider(qx - PARAPET_T / 2, qx + PARAPET_T / 2, qz - PARAPET_T / 2, qz + PARAPET_T / 2, y0, y0 + PARAPET_HOLD);
     }
 
@@ -2556,11 +2561,11 @@ function buildRiver({ plan, layout, rooms, batcher, instances, chunkOf, addColli
       for (const r of strips) {
         const w = r.x1 - r.x0; const d = r.z1 - r.z0;
         batcher.add(plane(w, d, 3), riverCobble, place((r.x0 + r.x1) / 2, y0, (r.z0 + r.z1) / 2), { chunk, ao: riverAo });
-        solid(r, y0 - DECK_T, y0 - 0.01, 'stonewall', { collide: false });
+        solid(r, y0 - DECK_T, y0 - 0.01, STONE, { collide: false });
         addPlatform(r.x0, r.x1, r.z0, r.z1, y0);
       }
       for (const r of rails) {
-        solid(r, y0, y0 + PARAPET_H, 'stonewall', { collide: false, opts: { ao: wallAo(y0) } });
+        solid(r, y0, y0 + PARAPET_H, STONE, { collide: false, opts: { ao: wallAo(y0) } });
         addCollider(r.x0, r.x1, r.z0, r.z1, y0, y0 + PARAPET_HOLD);
       }
     }
@@ -2575,7 +2580,7 @@ function buildRiver({ plan, layout, rooms, batcher, instances, chunkOf, addColli
         cx: px, cz: pz, axis, u0: -(HALF - QUAY_T), u1: HALF - QUAY_T, t: DECK_W,
         foot: bed + RIVER_ARCH_SPRING, top: y0 - 0.01, half: HALF - QUAY_T, spring: bed + RIVER_ARCH_SPRING, rise: crown - (bed + RIVER_ARCH_SPRING),
       });
-      batcher.add(geo, 'stonewall', new THREE.Matrix4(), { chunk, ao: wallAo(bed) });
+      batcher.add(geo, STONE, new THREE.Matrix4(), { chunk, ao: wallAo(bed) });
       geo.dispose();
       const deck = rect(along, -DECK_W / 2, DECK_W / 2, -HALF, HALF);
       const info = rooms.get(c.under);
@@ -2586,7 +2591,7 @@ function buildRiver({ plan, layout, rooms, batcher, instances, chunkOf, addColli
       addPlatform(deck.x0, deck.x1, deck.z0, deck.z1, y0);
       for (const [r0, r1] of [[-DECK_W / 2, -DECK_W / 2 + PARAPET_T], [DECK_W / 2 - PARAPET_T, DECK_W / 2]]) {
         const r = rect(along, r0, r1, -HALF, HALF);
-        solid(r, y0, y0 + PARAPET_H, 'stonewall', { collide: false, opts: { ao: wallAo(y0) } });
+        solid(r, y0, y0 + PARAPET_H, STONE, { collide: false, opts: { ao: wallAo(y0) } });
         addCollider(r.x0, r.x1, r.z0, r.z1, y0, y0 + PARAPET_HOLD);
       }
     }
@@ -2605,10 +2610,10 @@ function buildRiver({ plan, layout, rooms, batcher, instances, chunkOf, addColli
         cx: px + dx * mid, cz: pz + dz * mid, axis, u0: -(HALF - QUAY_T), u1: HALF - QUAY_T, t: T,
         foot: bed - SLAB, top: y0 - 0.012, half, spring, rise: half,
       });
-      batcher.add(geo, 'stonewall', new THREE.Matrix4(), { chunk, ao: wallAo(bed) });
+      batcher.add(geo, STONE, new THREE.Matrix4(), { chunk, ao: wallAo(bed) });
       geo.dispose();
       // The back of the culvert, where the light gives out.
-      solid(rect(d, -half, half, HALF - 0.12, HALF), bed - SLAB, spring + half, 'stonewall', { collide: false, opts: { tint: [0.16, 0.16, 0.17] } });
+      solid(rect(d, -half, half, HALF - 0.12, HALF), bed - SLAB, spring + half, STONE, { collide: false, opts: { tint: [0.16, 0.16, 0.17] } });
       const barAt = HALF - T + 0.3;
       for (let u = -half + 0.16; u < half - 0.1; u += 0.2) {
         solid(rect(d, u - 0.025, u + 0.025, barAt - 0.025, barAt + 0.025), bed - 0.1, archY(u) + 0.05, 'iron', { collide: false });
@@ -2636,7 +2641,7 @@ function buildRiver({ plan, layout, rooms, batcher, instances, chunkOf, addColli
       batcher.add(plane(landing.x1 - landing.x0, landing.z1 - landing.z0, 2), landCobble, place((landing.x0 + landing.x1) / 2, y0, (landing.z0 + landing.z1) / 2), {
         chunk, ao: landCobble === 'sbcobble' ? sbPaveTone : null,
       });
-      solid(landing, bed, y0 - 0.01, 'stonewall', { collide: false });
+      solid(landing, bed, y0 - 0.01, STONE, { collide: false });
       addPlatform(landing.x0, landing.x1, landing.z0, landing.z1, y0);
       // Which way along the quay the flight goes down: towards `d + 1`.
       const s = DIR_STEP[(d + 1) % 4][0] + DIR_STEP[(d + 1) % 4][2];
@@ -2645,7 +2650,7 @@ function buildRiver({ plan, layout, rooms, batcher, instances, chunkOf, addColli
       for (let k = 1; k < risers; k++) {
         const u0 = LANDING_W / 2 + (k - 1) * STAIR_TREAD; const u1 = u0 + STAIR_TREAD;
         const r = s > 0 ? rect(d, u0, u1, b0, b1) : rect(d, -u1, -u0, b0, b1);
-        solid(r, bed, y0 - rise * k, 'stonewall', { collide: false });
+        solid(r, bed, y0 - rise * k, STONE, { collide: false });
         addPlatform(r.x0, r.x1, r.z0, r.z1, y0 - rise * k);
       }
       // Its edges over the water: the landing's front, and its far end.
@@ -2653,7 +2658,7 @@ function buildRiver({ plan, layout, rooms, batcher, instances, chunkOf, addColli
       const end = s > 0 ? rect(d, -LANDING_W / 2, -LANDING_W / 2 + PARAPET_T, b0 + PARAPET_T, b1)
         : rect(d, LANDING_W / 2 - PARAPET_T, LANDING_W / 2, b0 + PARAPET_T, b1);
       for (const r of [front, end]) {
-        solid(r, y0, y0 + PARAPET_H, 'stonewall', { collide: false, opts: { ao: wallAo(y0) } });
+        solid(r, y0, y0 + PARAPET_H, STONE, { collide: false, opts: { ao: wallAo(y0) } });
         addCollider(r.x0, r.x1, r.z0, r.z1, y0, y0 + PARAPET_HOLD);
       }
     }
@@ -2668,7 +2673,7 @@ function buildRiver({ plan, layout, rooms, batcher, instances, chunkOf, addColli
         const r = rect(d, -(HALF - QUAY_T), HALF - QUAY_T, -HALF + k * len, -HALF + (k + 1) * len);
         const topY = bed + rise * k;
         batcher.add(plane(r.x1 - r.x0, r.z1 - r.z0, 3), 'water', place((r.x0 + r.x1) / 2, topY, (r.z0 + r.z1) / 2), { chunk });
-        solid(r, bed - SLAB, topY - 0.01, 'stonewall', { collide: false });
+        solid(r, bed - SLAB, topY - 0.01, STONE, { collide: false });
         addPlatform(r.x0, r.x1, r.z0, r.z1, topY);
         // Its water, run on upstream under the next step's lip.
         const wr = rect(d, -HALF + QUAY_T - 0.3, HALF - QUAY_T + 0.3, -HALF + k * len, -HALF + (k + 1) * len + 0.3);
@@ -4417,6 +4422,19 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
       && !mats.holy && !mats.cave && !mats.shire && !ruin
       && !(mats.said && mats.said.named === 'tree')
       && cell.level >= 0 && mats.shell?.kind !== 'log';
+    // Inside, the plaster is limewashed smooth (textures.js `sblimewash`).
+    if (sbIndoor && mats.wallIn === 'plaster') mats.wallIn = 'sblimewash';
+    // Where a storybook room's windows are (sbmidgaard.js sbWindowPlan): the
+    // outside and the inside put their panes there, and the torches keep clear.
+    const sbEnclosed = sbIndoor ? [0, 1, 2, 3].map((d) => !!(sides[d] && sides[d].kind === 'alley' && alleyEnclosed(sides[d].link))) : null;
+    const sbHasBelow = sbIndoor && cell.level > 0 && layout.at(cell.level - 1, cell.x, cell.z) !== undefined;
+    const sbWin = sbIndoor ? sbWindowPlan({ room, sides, enclosed: sbEnclosed, hasBelow: sbHasBelow, SHELL }) : null;
+    const sbTorchSpots = (d, open) => {
+      if (!sbWin || !sbWin[d].length) return null;
+      const spans = sbWin[d].map((w) => [Math.abs(w.s) - w.w / 2 - 0.45, Math.abs(w.s) + w.w / 2 + 0.45]);
+      const c = open ? 2.0 : 1.8;
+      return spans.some(([a, b]) => c > a && c < b) ? [] : [-c, c];
+    };
     const kit = (!openAir && !mats.cave && !mats.shire && !mats.shell && !mats.toldWall && !sbIndoor && instances)
       ? (ruin && model(['ruin_wall_solid']) ? 'ruin_'
         : mats.holy && model(['temple_wall_solid']) ? 'temple_'
@@ -4889,6 +4907,7 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
           outerH: sbIndoor ? 0 : (shireOut === 'house' || shireOut === 'barn' ? SHIRE_WALL : shireOut === 'hill' ? 0 : shireOut === 'lower' ? LEVEL_H : null),
           innerH: shireOut === 'hill' ? SMIAL_TUNNEL_H : null,
           arched: !!side && side.kind === 'portal' && !wellDown && !airborne && !deadExit(side.exit),
+          torchSpots: sbIndoor ? sbTorchSpots(dir, open) : null,
         });
       } else if (!airborne) {
         // Nothing walls a room under the canopy: `buildForest` stands a picket
@@ -5197,6 +5216,7 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
       buildShell({
         kind: shellKind, batcher, instances, chunk, room, cell, pos, sides, addCollider, lights, decor, mats, materials,
         holes: ceilHoles, stairDir: stairPlans.find((plan) => plan.lower === cell)?.dir ?? -1,
+        wainscotH: sbIndoor ? SB_WAINSCOT_H : 1.25,
       });
       // Lanterns hang from the beams: the barn's tie beams, the smial's ribs.
       let lanterns = mats.shire === 'barn' ? [[-1.8, -2.6], [1.8, 2.6]] : null;
@@ -5250,14 +5270,21 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
         batcher.indoor = true;
       } else if (sbIndoor) {
         batcher.indoor = false;
-        const enclosed = [0, 1, 2, 3].map((d) => !!(sides[d] && sides[d].kind === 'alley' && alleyEnclosed(sides[d].link)));
-        const hasBelow = cell.level > 0 && layout.at(cell.level - 1, cell.x, cell.z) !== undefined;
         sbIndoorExterior({
-          batcher, chunk, room, cell, pos, sides, enclosed,
-          roomsAbove: roomsAbove(layout, cell), hasBelow,
+          batcher, chunk, room, cell, pos, sides, enclosed: sbEnclosed,
+          roomsAbove: roomsAbove(layout, cell), hasBelow: sbHasBelow,
           ROOM, WALL_IN, SHELL, DOOR_W, DOOR_H, CEIL, LEVEL_H, decor, lights, hash3,
         });
         batcher.indoor = true;
+        // ...and panelling to below the window sills, and joists across the
+        // ceiling where the room has no lining of its own. (Its windows from
+        // inside go in once the furniture has said where it stands.)
+        if (!shellKind) {
+          buildWainscot({
+            batcher, chunk, pos, sides, tint: [0.8, 0.68, 0.56], h: SB_WAINSCOT_H,
+            beams: top === CEIL, holes: ceilHoles,
+          });
+        }
       } else if (kit === null && !buried && cell.level >= 0 && !ruin && !tree) {
         // `buried` is only a cave's: wyvern's cellar (#1634) is a level down
         // and not one, and its roof stood up through the common room's floor
@@ -5287,7 +5314,24 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
       }
       if (greatExt) { /* dressed by `buildGreatCavern` and the clutter placer */ }
       else if (isDeep(room)) buildSewerRoomProps({ room, pos, sides, decor, lights, instances, chunk, addCollider });
-      else if (!ruin && !tree) rooms.get(room.vnum).plan = buildInteriorProps({ room, pos, sides, decor, mats, holes: roomHoles.filter((h) => !h.ceiling), lights, kit });
+      else if (!ruin && !tree) rooms.get(room.vnum).plan = buildInteriorProps({ room, pos, sides, decor, mats, holes: roomHoles.filter((h) => !h.ceiling), lights, kit, lined: sbIndoor && !shellKind });
+      if (sbIndoor) {
+        // A storybook room's windows from inside, where nothing tall stands in front of them,
+        // followed by prose-faithful interior dressing (shelves, racks, rugs, heraldry, goods).
+        const was = batcher.indoor;
+        batcher.indoor = true;
+        const plan = rooms.get(room.vnum).plan || null;
+        const stairDir = stairPlans.find((p) => p.lower === cell)?.dir ?? -1;
+        const winSpans = sbIndoorInterior({
+          batcher, chunk, room, pos, sides, enclosed: sbEnclosed, hasBelow: sbHasBelow, ROOM, SHELL, CEIL,
+          tall: plan?.tall || null,
+          stairDir,
+        });
+        sbDressInterior({
+          batcher, chunk, room, pos, sides, plan, winSpans, ROOM, stairDir, addCollider,
+        });
+        batcher.indoor = was;
+      }
       // "The inn actually looks fairly functional despite its lack of repair
       // ... It looks as if the beer is still on tap!!!" The one place in the
       // neighborhood with a sign out and a light at the door.
@@ -5362,6 +5406,7 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
       // The farmyard always dresses: an empty pig pen is a cobbled square with
       // pigs on it, and the trough is half of what makes it a pen.
       if (!bog && blank.length && wantsClutter(room)
+        && !(sbRows && room.areaFile === 'midgaard.are' && GATE_ROOM.test(room.name))
         && (farm || REFUSE.test(room.name) || hash3(room.vnum, 13, 0, 6) > 0.28)) {
         decor.push({
           // Against the new facade, not inside it.
@@ -5370,6 +5415,9 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
           walls: blank, seed: hash3(room.vnum, 12, 0, 5), indoor: false,
           props: hood ? (hood === 'nml' ? HOOD_NML_PROPS : HOOD_PROPS) : clutterProps(room),
         });
+      }
+      if (sbRows && !underground(pos.y) && room.areaFile === 'midgaard.are' && /\b(alley|wall road)\b/i.test(room.name)) {
+        sbAlleyExtras({ room, cell, pos, sides, batcher, chunk, colliders, addCollider, hash3 });
       }
     }
     if (hood) {
@@ -6381,7 +6429,7 @@ function buildCeiling({ batcher, chunk, material, x, y, z, half, holes, tint = n
  * One wall of an indoor room: an inner skin you see from inside, an outer skin
  * that is the face of the building, and a doorway punched through both.
  */
-function buildIndoorWall({ batcher, chunk, mats, x, y, z, rotY, open, kit, instances, width, addCollider, dir, room, lights, decor, cellX, cellZ, breach = false, unlit = false, flank = false, outerH = null, innerH = null, arched = false }) {
+function buildIndoorWall({ batcher, chunk, mats, x, y, z, rotY, open, kit, instances, width, addCollider, dir, room, lights, decor, cellX, cellZ, breach = false, unlit = false, flank = false, outerH = null, innerH = null, arched = false, torchSpots = null }) {
   // An archway's `stone_arch` is 3.2 m clear between its posts, exactly the
   // doorway, so the skins' jambs lay in the plane of the posts' inner faces
   // and the two took turns to be drawn. A centimetre more each side and the
@@ -6468,7 +6516,7 @@ function buildIndoorWall({ batcher, chunk, mats, x, y, z, rotY, open, kit, insta
   const pz = z - dz * 0.7;
   // A painted wall keeps its middle for the painting: the torches go on the
   // pilasters either side of it.
-  const spots = gap ? [-(gap / 2 + 0.8), gap / 2 + 0.8] : (flank ? [-2.85, 2.85] : [0]);
+  const spots = torchSpots ?? (gap ? [-(gap / 2 + 0.8), gap / 2 + 0.8] : (flank ? [-2.85, 2.85] : [0]));
   for (const s of spots) {
     const tx = px + (along ? 0 : s);
     const tz = pz + (along ? s : 0);
@@ -7457,10 +7505,40 @@ function buildSbHouseRow({ batcher, chunk, pos, dir, a0, a1, cell, salt, decor, 
       ...(r(13) < 0.12 ? { band: [1] } : {}),
       // A shop window needs 2.1 m of wall beside the door.
       ...(w < 3.9 ? { shop: false } : {}),
+      // Wrought-iron wall lanterns beside doorways along alleys and streets (restores dusk & night street warmth).
+      ...(((!room && r(14) < 0.42) || (room && r(14) < 0.24)) && w >= 3.8 ? { lantern: { lit: true } } : {}),
       foot: 0.6,
     };
     const seed = `m${cell.level}:${cell.x},${cell.z}:${dir}:${i}:${salt}`;
     const res = sbHouse(world, { x: c.x, z: c.z, rot: fr.faceRot, w, d: depth, y: y0 }, seed, style);
+    if (lights && res.lamp?.pos) {
+      lights.push({ x: res.lamp.pos[0], y: res.lamp.pos[1], z: res.lamp.pos[2], color: 0xffb366, intensity: 7.5, radius: 9.5, flicker: true, outdoor: true });
+    }
+    // Low dressed stone kerb/gutter along the house frontage tying plinths into the cobbled lane.
+    {
+      const kc = fr.on(0, 0.17);
+      world.geo.pushTRS([kc.x, y0, kc.z], [0, fr.faceRot, 0]);
+      world.geo.box(0, 0.016, 0, Math.max(0.2, w), 0.032, 0.34, { mat: 'oldstone', color: 0xaba295, skip: ['-y'] });
+      world.geo.pop();
+    }
+    // Climbing ivy or cottage roses trailing up a corner of ~22% of street facades.
+    if (!room && w >= 4.0 && r(15) < 0.22) {
+      const edgeSide = r(16) < 0.5 ? -1 : 1;
+      const vw = Math.min(1.35, w * 0.28);
+      const start = fr.on(edgeSide * (w / 2 - vw / 2 - 0.12) - vw / 2, 0.04);
+      const rightV = [fr.t.x, 0, fr.t.z];
+      const normV = [fr.ns.x, 0, fr.ns.z];
+      // Ensure right x up = normal for outward-facing vine clumps.
+      const sign = rightV[0] * normV[2] - rightV[2] * normV[0];
+      const rVec = sign < 0 ? [-rightV[0], 0, -rightV[2]] : rightV;
+      const orig = sign < 0 ? fr.on(edgeSide * (w / 2 - vw / 2 - 0.12) + vw / 2, 0.04) : start;
+      sbClimber(world, {
+        origin: [orig.x, y0 + 0.32, orig.z], right: rVec, normal: normV,
+        w: vw, h: 2.55, set: r(17) < 0.42 ? 'rose' : 'ivy', density: 1.5, size: 0.85,
+        seed: cell.x * 41 + cell.z * 17 + i * 7 + dir,
+        where: (u, v) => 1.15 - v * 0.72 - Math.abs(u - 0.5) * (0.9 + v * 0.7),
+      });
+    }
     // The eaves: storybook's storeys average 2.9 m on the ground and 2.6 above.
     const h = Math.min(res.ridge, 2.9 + 2.6 * (storeys - 1));
     houses.push({ s0, s1, storeys: [[0, 2.9, 0], [2.9, h, 0.35]], front });
@@ -7472,20 +7550,17 @@ function buildSbHouseRow({ batcher, chunk, pos, dir, a0, a1, cell, salt, decor, 
     }
   });
 
-  // What the houses noted down. A household's lamps light the lane in front
-  // of it after dark: one light per house that has a lit window, out from
-  // its middle, as bright as its windows are many.
+  // Localized warm window light-pools directly in front of lit ground-floor facades
+  // (tight radius so lanes keep real shadow contrast between lamps instead of washing orange).
   for (const hz of houses) {
     const fr = hz.front(0);
     const near = world.glows.filter((g) => {
       const dx = g.pos[0] - fr.on(0).x; const dz = g.pos[2] - fr.on(0).z;
-      return Math.abs(dx * fr.t.x + dz * fr.t.z) < fr.len / 2 + 0.3 && Math.abs(dx * fr.ns.x + dz * fr.ns.z) < 1.6;
+      return g.pos[1] < y0 + 3.4 && Math.abs(dx * fr.t.x + dz * fr.t.z) < fr.len / 2 + 0.3 && Math.abs(dx * fr.ns.x + dz * fr.ns.z) < 1.6;
     });
     if (!near.length) continue;
-    // Under the jetty, well above the cobbles: a light low over wet setts
-    // shows as a hot spot on them, not as a window's spill.
-    const at = fr.on(0, 1.8);
-    lights.push({ x: at.x, y: y0 + 2.7, z: at.z, color: 0xffa65a, intensity: Math.min(2.8, 1.0 + 0.3 * near.length), radius: 7.5, flicker: false, outdoor: true });
+    const at = fr.on(0, 1.15);
+    lights.push({ x: at.x, y: y0 + 2.2, z: at.z, color: 0xffa65a, intensity: Math.min(2.0, 0.9 + 0.25 * near.length), radius: 5.0, flicker: false, outdoor: true });
   }
   // Smoke from a few of the stacks: it is the costliest thing per pixel in the scene.
   for (const e of world.emitters) {
@@ -8434,9 +8509,11 @@ function buildStreetLamp({ room, cell, pos, decor, lights, addCollider, instance
     const armX = Math.cos(turn) * 0.34;
     const armZ = -Math.sin(turn) * 0.34;
     sbStreetLamp({ batcher, chunk, x: lx, y: pos.y, z: lz, turn });
+    // Tighter pool radius (13.5 m vs 26 m) so night streets read as romantic pools of warm
+    // light with dark gaps between lamps rather than a wall-to-wall orange wash.
     lights.push({
       x: lx + armX, y: pos.y + 3.85, z: lz + armZ, color: 0xffc182,
-      intensity: 26, radius: 26, flicker: true, outdoor: true,
+      intensity: 16, radius: 13.5, flicker: true, outdoor: true,
     });
     addCollider(lx - 0.3, lx + 0.3, lz - 0.3, lz + 0.3, pos.y, pos.y + 4.2);
     return;
@@ -13221,7 +13298,8 @@ function buildCrossing({ batcher, instances, model, chunk, room, pos, dir, exitD
   };
   const W2 = openAir && !between ? LODGE_W / 2 : LODGE_PW / 2;
   if (openAir) {
-    const material = hoodStyle(room) ? 'sootwall' : 'stonewall';
+    const material = hoodStyle(room) ? 'sootwall'
+      : (sbRows && room.areaFile === 'midgaard.are' && !underground(pos.y) ? 'sboldstone' : 'stonewall');
     const solid = (a0, a1, o0, o1, y0, y1, ao = wallAo(pos.y)) => {
       const c = at((a0 + a1) / 2, (o0 + o1) / 2);
       const w = a1 - a0; const d = o1 - o0;
@@ -14981,8 +15059,8 @@ function buildLogWalls({ batcher, chunk, pos, sides, addCollider, windows, mater
  * chair back -- a skirting, stiles and rails, a capping rail -- plaster above.
  * `beams` crosses the ceiling with joists where nothing else does.
  */
-function buildWainscot({ batcher, chunk, pos, sides, tint = null, beams = false, holes = [] }) {
-  const H = 1.25;
+function buildWainscot({ batcher, chunk, pos, sides, tint = null, beams = false, holes = [], h = 1.25 }) {
+  const H = h;
   const opts = { chunk, tint, ao: wallAo(pos.y) };
   for (let dir = 0; dir < 4; dir++) {
     for (const [a0, a1] of wallRuns(sides[dir], 0.05)) {
@@ -15096,7 +15174,7 @@ const ceilingOf = (room, cell, layout) => {
  * another texture. Caves and smials are built by their own long-standing
  * paths and need nothing here.
  */
-function buildShell({ kind, batcher, instances, chunk, room, cell, pos, sides, addCollider, lights, decor, mats, materials, holes, stairDir }) {
+function buildShell({ kind, batcher, instances, chunk, room, cell, pos, sides, addCollider, lights, decor, mats, materials, holes, stairDir, wainscotH = 1.25 }) {
   if (!kind) return;
   const deep = !!mats.sewer;
   if (kind === 'tomb') {
@@ -15157,10 +15235,10 @@ function buildShell({ kind, batcher, instances, chunk, room, cell, pos, sides, a
       geo.dispose();
     }
   } else if (kind === 'panelled') {
-    buildWainscot({ batcher, chunk, pos, sides, tint: [0.82, 0.74, 0.66], beams: !mats.shire, holes });
+    buildWainscot({ batcher, chunk, pos, sides, tint: [0.82, 0.74, 0.66], beams: !mats.shire, holes, h: wainscotH });
   } else if (kind === 'inn') {
     // Darker, and older: a taproom's panelling has had a century of pipes.
-    buildWainscot({ batcher, chunk, pos, sides, tint: [0.62, 0.52, 0.45] });
+    buildWainscot({ batcher, chunk, pos, sides, tint: [0.62, 0.52, 0.45], h: wainscotH, beams: wainscotH < 1.25, holes });
   }
 }
 
@@ -15491,7 +15569,7 @@ function clearTorches(plan, pos, decor, lights) {
   }
 }
 
-function buildInteriorProps({ room, pos, sides, decor, mats, holes = [], lights = [], kit = null }) {
+function buildInteriorProps({ room, pos, sides, decor, mats, holes = [], lights = [], kit = null, lined = false }) {
   const trade = tradeOf(room);
   const fittings = readFittings(room, sides);
   const blank = [0, 1, 2, 3].filter((d) => !sides[d]);
@@ -15509,7 +15587,7 @@ function buildInteriorProps({ room, pos, sides, decor, mats, holes = [], lights 
   // at 5.10 from the middle, not the 5.00 the procedural walls do, and a
   // Shire room's chair rail stands 0.1 m proud of its plaster.
   // A shell's lining stands proud of the wall too: a log's round, panelling.
-  const lining = { log: -LOG_R * 1.5, panelled: -0.09, inn: -0.1 }[mats.shell && mats.shell.kind] ?? 0;
+  const lining = { log: -LOG_R * 1.5, panelled: -0.09, inn: -0.1 }[mats.shell && mats.shell.kind] ?? (lined ? -0.08 : 0);
   const plan = floorPlan(sides, holes, {
     face: kit === '' || kit === 'temple_' ? 0.1 : Math.min(lining, mats.shire && mats.shire !== 'barn' ? -0.1 : 0),
     buttress: kit === '', smial: !!mats.smial,

@@ -1231,7 +1231,9 @@ const SURFACES = {
 
   /** Pale warm finely-jointed smooth ashlar (Midgaard city walls, gates, towers, temple crown). */
   sboldstone(u, v, s) {
-    const rows = 5; const cols = 3;
+    // 6 courses in a 2.6 m tile: 43 cm courses of 87 cm blocks, the scale of
+    // a town wall's ashlar. At 5 in 4 m they were 80 cm and read as cyclopean.
+    const rows = 6; const cols = 3;
     const gy = v * rows;
     const row = Math.floor(gy);
     const fy = gy - row;
@@ -1277,8 +1279,10 @@ const SURFACES = {
   sbcobble(u, v, s) {
     const sstep = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
     const rows = 18; const cols = 15;
-    const wy = (fbm(u * 2, v * 2, 2, 1601, 2) - 0.5) * 0.015;
-    const wx = (fbm(u * 2, v * 2, 2, 1607, 2) - 0.5) * 0.018;
+    // Courses laid to a line by eye: they wander by a hand's breadth over a
+    // few metres, so no street reads as ruled.
+    const wy = (fbm(u * 2, v * 2, 2, 1601, 2) - 0.5) * 0.034 + (fbm(u * 3, v * 1, 3, 1603, 2) - 0.5) * 0.012;
+    const wx = (fbm(u * 2, v * 2, 2, 1607, 2) - 0.5) * 0.03;
     const gy = ((((v + wy) % 1) + 1) % 1) * rows;
     const r0 = Math.floor(gy) % rows;
     const fy0 = gy - Math.floor(gy);
@@ -1319,30 +1323,41 @@ const SURFACES = {
     const id3 = hash2(col, row, cols, 1667);
     const padX = 0.052 + id2 * 0.026;
     const padY = 0.056 + id3 * 0.028;
-    const rC = 0.20;
-    const rx = Math.abs(ux - 0.5) - (0.5 - padX - rC);
-    const ry = Math.abs(fy - 0.5) - (0.5 - padY - rC);
+    // No two setts sit square in their course: each is nudged off the middle of
+    // its cell and rounded to its own degree, so the joints wander in width.
+    const jx = (id3 - 0.5) * 0.07; const jy = (((id * 3.3) % 1) - 0.5) * 0.07;
+    const uxs = ux - jx; const fys = fy - jy;
+    const rC = 0.22 + id2 * 0.12;
+    const rx = Math.abs(uxs - 0.5) - (0.5 - padX - rC);
+    const ry = Math.abs(fys - 0.5) - (0.5 - padY - rC);
     const wob = (fbm(u * 22, v * 22, 22, 1621, 2) - 0.5) * 0.062;
     const dIn = rC - (Math.hypot(Math.max(0, rx), Math.max(0, ry)) + Math.min(0, Math.max(rx, ry))) + wob;
 
-    const sh = sstep(0.0, 0.14, dIn);
+    // A broad soft shoulder and a low elliptical crown. The crown is a paraboloid
+    // on the stone's own axes, not a function of the distance to its edge: that
+    // made a hipped roof of every sett, ridges on the diagonals that caught the
+    // lamps at night as rows of little pyramids.
+    const sh = sstep(0.0, 0.24, dIn);
+    const ex = (uxs - 0.5) / (0.5 - padX); const ey = (fys - 0.5) / (0.5 - padY);
+    const cap = clamp01(1 - 0.65 * (ex * ex + ey * ey));
     const t = clamp01(dIn / 0.36);
-    const dome = 1 - (1 - t) * (1 - t);
     const worn = sstep(0.5, 1.0, sh) * sstep(0.18, 0.72, t);
     const grain = fbm(u * 26, v * 26, 26, 1669, 3);
     const fleck = fbm(u * 48, v * 48, 48, 1693, 2);
-    const proud = 0.62 + id2 * 0.09;
+    const proud = 0.54 + id2 * 0.07;
     const tilt = ((id3 - 0.5) * (ux - 0.5) + (((id * 5.7) % 1) - 0.5) * (fy - 0.5)) * 0.05;
-    const stoneH = 0.36 + (proud - 0.36) * (0.72 * sh + 0.28 * dome * sh) + tilt * sh + (grain - 0.5) * 0.022 * (1 - 0.45 * worn) * sh;
-    const dirtH = 0.41 + (grain - 0.5) * 0.02;
+    const stoneH = 0.38 + (proud - 0.38) * sh * (0.82 + 0.18 * cap) + tilt * sh + (grain - 0.5) * 0.02 * (1 - 0.45 * worn) * sh;
+    const dirtH = 0.42 + (grain - 0.5) * 0.02;
     const mossZone = sstep(0.56, 0.76, fbm(u * 3, v * 3, 3, 1697, 2));
     const moss = mossZone * sstep(0.06, -0.02, stoneH - dirtH) * clamp01(0.65 + (fleck - 0.5) * 0.7);
     const h = Math.max(stoneH, dirtH + moss * 0.025);
 
-    // Storybook granite/porphyry family: cohesive warm grey-brown differing mostly in value.
-    const pal = [0x8a8782, 0x7b7873, 0x96918a, 0x8d8271, 0x7f7466, 0x6f7074, 0x80695c, 0xa39c90, 0x62605c];
-    let st = rgb(pal[Math.floor(id * pal.length)]);
-    const val = (0.93 + id2 * 0.14) * (1 + (grain - 0.5) * 0.07) * (1 + worn * 0.06);
+    // One family of grey-brown granite, differing in value and hardly in hue:
+    // tinted stones one by one read as jelly beans, not as a street.
+    let st = mix(rgb(0x6e6a63), rgb(0x9b958b), clamp01(id * 0.85 + grain * 0.15));
+    const warmth = ((id2 * 7.1) % 1) - 0.5;
+    st = [st[0] * (1 + warmth * 0.05), st[1], st[2] * (1 - warmth * 0.05)];
+    const val = (0.94 + id3 * 0.1) * (1 + (grain - 0.5) * 0.07) * (1 + worn * 0.05);
     st = [st[0] * val, st[1] * val, st[2] * val];
     // Subtle dark mica / pale feldspar granite specks.
     const mica = clamp01((0.32 - fleck) * 2.4) * (0.3 + id3 * 0.5);
@@ -1372,8 +1387,23 @@ const SURFACES = {
     const wy = (fbm(u * 2, v * 2, 2, 1709, 2) - 0.5) * 0.009;
     const wx = (fbm(u * 2, v * 2, 2, 1721, 2) - 0.5) * 0.009;
     const gy = ((((v + wy) % 1) + 1) % 1) * rows;
-    const row = Math.floor(gy) % rows;
-    const fy = gy - Math.floor(gy);
+    // Courses of their own depths, so the bond is not a ruled grid.
+    const r0 = Math.floor(gy) % rows;
+    const fy0 = gy - Math.floor(gy);
+    const rSeam = (r) => (hash2(0, ((r % rows) + rows) % rows, rows, 1719) - 0.5) * 0.3;
+    const rB = rSeam(r0); const rT = rSeam(r0 + 1);
+    let row = r0; let fy;
+    if (fy0 < rB) {
+      row = (r0 - 1 + rows) % rows;
+      const a = rSeam(row); const b = 1 + rB;
+      fy = (fy0 + 1 - a) / (b - a);
+    } else if (fy0 > 1 + rT) {
+      row = (r0 + 1) % rows;
+      const a = rT; const b = 1 + rSeam(row + 1);
+      fy = (fy0 - 1 - a) / (b - a);
+    } else {
+      fy = (fy0 - rB) / (1 + rT - rB);
+    }
     const rowShift = (row % 2) * 0.48 + (hash2(0, row, rows, 1723) - 0.5) * 0.25;
     const gx = ((((u + wx) * cols + rowShift) % cols) + cols) % cols;
     const c0 = Math.floor(gx);
@@ -1395,23 +1425,24 @@ const SURFACES = {
     const id = hash2(col, row, cols, 1741);
     const id2 = hash2(col, row, cols, 1747);
     const id3 = hash2(col, row, cols, 1753);
-    const padX = 0.017 + id2 * 0.006;
-    const padY = 0.021 + id3 * 0.007;
-    const rC = 0.032;
+    // Dressed flags are laid close: a joint of a centimetre or so, not a groove.
+    const padX = 0.006 + id2 * 0.004;
+    const padY = 0.008 + id3 * 0.005;
+    const rC = 0.02;
     const rx = Math.abs(ux - 0.5) - (0.5 - padX - rC);
     const ry = Math.abs(fy - 0.5) - (0.5 - padY - rC);
     const wob = (fbm(u * 16, v * 16, 16, 1759, 3) - 0.5) * 0.012;
     let dIn = rC - (Math.hypot(Math.max(0, rx), Math.max(0, ry)) + Math.min(0, Math.max(rx, ry))) + wob;
-    // Occasional mason-clipped corner (30% of flags).
-    if (id2 < 0.30) {
+    // Occasional mason-clipped corner (one flag in seven).
+    if (id2 < 0.14) {
       const sx = id3 < 0.5 ? -1 : 1;
       const sy = ((id * 7.3) % 1) < 0.5 ? -1 : 1;
-      const cut = 0.14 + id * 0.08;
+      const cut = 0.07 + id * 0.05;
       const diag = ((0.5 - sx * (ux - 0.5)) + (0.5 - sy * (fy - 0.5)) - cut) * 0.7071;
       dIn = Math.min(dIn, diag);
     }
 
-    const sh = sstep(0.0, 0.055, dIn);
+    const sh = sstep(0.0, 0.02, dIn);
     const polish = sstep(0.06, 0.36, dIn);
     const relief = fbm(u * 14, v * 14, 14, 1777, 4);
     const fine = fbm(u * 36, v * 36, 36, 1783, 2);
@@ -1426,7 +1457,7 @@ const SURFACES = {
     const stoneH = 0.46 + (faceH - 0.46) * sh;
     const fillH = 0.50 + (fine - 0.5) * 0.016;
     const mossZone = sstep(0.62, 0.80, fbm(u * 3, v * 3, 3, 1801, 2));
-    const inJoint = dIn <= 0.012 || stoneH < fillH;
+    const inJoint = dIn <= 0.005 || stoneH < fillH;
     const moss = inJoint ? mossZone * clamp01(0.6 + (fine - 0.5) * 0.7) : 0;
     const h = Math.max(stoneH, fillH + moss * 0.02);
 
@@ -1437,10 +1468,10 @@ const SURFACES = {
     // Warm ochre iron bedding bands on half the slabs.
     if (id3 > 0.5) st = mix(st, rgb(0xa8713f), 0.075 * sstep(0.45, 1.0, fig));
     // Soft edge bevel shadow.
-    const edgeShade = 1 - 0.13 * sstep(0.04, 0.0, dIn);
+    const edgeShade = 1 - 0.08 * sstep(0.015, 0.0, dIn);
     st = [st[0] * edgeShade, st[1] * edgeShade, st[2] * edgeShade];
-    const fillCol = mix(rgb(0x4e4438), rgb(0x7c6f5c), clamp01(0.42 + fine * 0.4));
-    let c = stoneH > fillH ? mix(st, fillCol, 0.5 * sstep(0.035, 0.004, stoneH - fillH)) : fillCol;
+    const fillCol = mix(rgb(0x6a5e4c), rgb(0x8f826c), clamp01(0.42 + fine * 0.4));
+    let c = stoneH > fillH ? mix(st, fillCol, 0.4 * sstep(0.02, 0.003, stoneH - fillH)) : fillCol;
     const mossCol = mix(rgb(0x3f4a22), rgb(0x636f36), clamp01(fine));
     c = mix(c, mossCol, clamp01(moss * 0.8));
     const ao = 0.88 + 0.12 * sstep(0.48, 0.62, h);
@@ -3332,9 +3363,13 @@ const RECIPES = {
   // pale coursed old-work limestone for walls/towers/gates/temple, and patinated copper.
   sbslate: { surface: 'sbslate', scale: 2.2, normalScale: 0.85, env: 1.05, wet: 0.3, detail: 0.4 },
   sbshakes: { surface: 'sbshakes', scale: 2.4, normalScale: 1.0, env: 0.75, wet: 0.2, detail: 0.5 },
-  sboldstone: { surface: 'sboldstone', scale: 4.0, normalScale: 0.55, env: 0.85, wet: 0, detail: 0.4 },
+  sboldstone: { surface: 'sboldstone', scale: 2.6, normalScale: 0.5, env: 0.85, wet: 0, detail: 0.4 },
   sbcopper: { surface: 'sbcopper', scale: 2.4, normalScale: 0.45, env: 1.15, wet: 0, detail: 0.3 },
-  sbcobble: { surface: 'sbcobble', scale: 2.5, normalScale: 0.62, env: 0.80, wet: 0.18, detail: 0.35 },
+  // Limewash over plaster inside Midgaard's storybook rooms: the same plaster,
+  // brushed smooth -- at the street's 0.34 a torch grazing it raised lumps a
+  // hand across all over the wall.
+  sblimewash: { surface: 'plaster', scale: 2.2, normalScale: 0.1, env: 0.6, wet: 0, detail: 0.2 },
+  sbcobble: { surface: 'sbcobble', scale: 2.5, normalScale: 0.42, env: 0.74, wet: 0.18, detail: 0.28 },
   sbflagstone: { surface: 'sbflagstone', scale: 2.5, normalScale: 0.50, env: 0.78, wet: 0.14, detail: 0.32 },
 };
 

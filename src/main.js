@@ -2197,7 +2197,11 @@ async function boot() {
   let pressing = 0;
   function walkIntoCrossing(dt) {
     if (pressing < 0) { pressing = Math.min(0, pressing + dt); return; }
-    if (!player.walking('forward')) { pressing = 0; return; }
+    // Over the shoulder, S/A/D and the arrow keys all turn the body and walk it
+    // forward along `body.heading()`, so pressing back into a gate behind you must cross too.
+    const moving = player.walking('forward')
+      || (view.third && (player.walking('back') || player.walking('left') || player.walking('right')));
+    if (!moving) { pressing = 0; return; }
     const gate = crossingAt(player.position.x, player.position.y - 1.72, player.position.z, player.body.heading());
     if (gate) {
       pressing += dt;

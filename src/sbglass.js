@@ -193,7 +193,9 @@ export const sbGlass = makeGlass();
  * (storybook World._applyLamps does the same).
  */
 export function setSbGlassHour({ elevation, exposure, haze }) {
-  const pts = [[14, 0], [8, 0.35], [3, 0.6], [-3, 0.9], [-6, 1]];
+  // Mapped to diku3d's sun presets: noon 58° (0 lit), dusk 9.5° (~48% lit),
+  // dawn 8° (~52% lit), night -8° (~68% lit, matching arch.js cityHour).
+  const pts = [[18, 0], [13.5, 0.36], [9.5, 0.82], [3, 0.92], [-4, 1]];
   let g = elevation >= pts[0][0] ? 0 : 1;
   for (let i = 0; i + 1 < pts.length; i++) {
     const [e0, g0] = pts[i], [e1, g1] = pts[i + 1];
@@ -244,11 +246,75 @@ function makeFestoon() {
 }
 export const sbFestoon = makeFestoon();
 
+/**
+ * The same leaded glass seen from inside the room: daylight. Midgaard's
+ * storybook rooms are solid boxes, so a window on the inner wall is a pane
+ * with nothing behind it, and what it must show is the day -- bright sky in
+ * the upper quarries, the warmer, dimmer fronts across the street in the
+ * lower ones, every diamond of old glass a little brighter or duller than
+ * its neighbour, the leads dark. By night it goes to a faint cool sheen.
+ * `color` carries (pane width, pane height, 0) and `uv` metres, as a
+ * storybook pane does; `uDay` and `uDayCol` follow the hour (setSbHour).
+ */
+const dayUniforms = {
+  uDay: { value: 1 },
+  uDayCol: { value: new THREE.Color(1.6, 1.7, 1.85) },
+};
+function makeDayPane() {
+  const material = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.1, metalness: 0, envMapIntensity: 0.6 });
+  material.name = 'sbdaypane';
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, dayUniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vSbUv;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvSbUv = uv;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uDay;\nuniform vec3 uDayCol;\nvarying vec2 vSbUv;')
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      {
+        vec2 sz = max( vColor.rg, vec2( 0.05 ) );
+        vec2 q = vSbUv / sz;
+        vec2 m = vSbUv / 0.12;
+        float dl = min( abs( fract( m.x + m.y ) - 0.5 ), abs( fract( m.x - m.y ) - 0.5 ) );
+        float lead = smoothstep( 0.035, 0.075, dl );
+        float quarry = fract( sin( dot( floor( vec2( m.x + m.y, m.x - m.y ) ), vec2( 12.9898, 78.233 ) ) ) * 43758.5453 );
+        // Through bottle glass the street is a blur: sky above a soft line, the fronts opposite below it.
+        float hz = smoothstep( 0.22, 0.58, q.y + ( quarry - 0.5 ) * 0.1 );
+        vec3 sky = uDayCol * mix( 0.9, 1.12, q.y );
+        vec3 fronts = uDayCol * vec3( 0.62, 0.54, 0.44 );
+        vec3 seen = mix( fronts, sky, hz ) * ( 0.78 + 0.44 * quarry );
+        // The edge of every pane is a little darker: the reveal shades it.
+        float rim = smoothstep( 0.0, 0.08, min( min( q.x, 1.0 - q.x ), min( q.y, 1.0 - q.y ) ) );
+        totalEmissiveRadiance += seen * lead * uDay * ( 0.72 + 0.28 * rim );
+        totalEmissiveRadiance += vec3( 0.012, 0.016, 0.026 ) * lead * ( 1.0 - uDay ) * ( 0.6 + 0.8 * quarry );
+        diffuseColor.rgb = mix( vec3( 0.03, 0.028, 0.026 ), vec3( 0.05, 0.06, 0.07 ), lead );
+        roughnessFactor = mix( 0.9, 0.08, lead );
+      }`);
+    if (!shader.fragmentShader.includes('uDayCol')) throw new Error('sbglass: the daylight pane injection missed');
+  };
+  material.customProgramCacheKey = () => 'sbdaypane';
+  material.userData.uvScale = 1;
+  return honourEnv(material);
+}
+export const sbDayPane = makeDayPane();
+
 const setGlassHour = setSbGlassHour;
 /** The lanterns follow the same evening as the windows. */
 export function setSbHour(o) {
   setGlassHour(o);
-  // storybook's `night`: 0 at golden hour (12 degrees of sun) .. 1 by night (-6).
-  festoonUniforms.uNight.value = Math.min(1, Math.max(0, (12 - o.elevation) / 18));
-  festoonUniforms.uFestoon.value = 0.95 / Math.max(0.05, o.exposure);
+  // Lanterns & festoons come on through golden hour / dusk (9.5° -> ~0.31,
+  // lighting all street & wall lanterns with aSb.y = 0.08) and stay off by day.
+  festoonUniforms.uNight.value = Math.min(1, Math.max(0, (15 - o.elevation) / 18));
+  festoonUniforms.uFestoon.value = 1.15 / Math.max(0.05, o.exposure);
+  // Daylight through a pane seen from indoors: full by midday (15°+), softer twilight at dusk (9.5°), gone by -3°.
+  const day = Math.min(1, Math.max(0, (o.elevation + 3) / 18));
+  dayUniforms.uDay.value = day;
+  const k = SB_DAY_GAIN / Math.max(0.05, o.exposure);
+  if (o.haze !== undefined) dayUniforms.uDayCol.value.set(o.haze);
+  else dayUniforms.uDayCol.value.setRGB(0.8, 0.85, 0.92);
+  dayUniforms.uDayCol.value.multiplyScalar(k);
 }
+
+/** How bright daylight through a pane is, seen from inside (against the exposure). */
+export let SB_DAY_GAIN = 1.45;
+export function setSbDayGain(k) { SB_DAY_GAIN = k; }
