@@ -45,6 +45,8 @@ export const SURFACE = {
   slate: { name: 'sbslate', gain: 1.0, piece: 0.06 },
   timber: { name: 'wood', gain: 0.78, piece: 0.22 },
   planks: { name: 'planks', gain: 0.9, piece: 0.14 },
+  boards: { name: 'boards', gain: 0.95, piece: 0.12 },
+  thatch: { name: 'thatch', gain: 1.0, piece: 0.06 },
   iron: { name: 'iron', gain: 1.0, piece: 0 },
   copper: { name: 'sbcopper', gain: 1.05, piece: 0.05 },
   paint: { name: 'paint', gain: 1.0, piece: 0.04 },

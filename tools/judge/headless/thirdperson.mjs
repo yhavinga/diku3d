@@ -60,6 +60,11 @@ const PLACES = [
   // Mahn-Tor's master bedroom, a keep room the camera has doorway frames and a fireplace wall to meet; load it with --query room=2396.
   { name: 'bedroom', vnum: 2396, time: 'night', offsets: [[3.5, 0], [-3.5, 0], [0, 3.5], [0, -3.5], [0, 0], [-4.2, 0], [0, -4.2], [-5.35, 0], [0, -5.35]] },
   { name: 'boarbar-night', vnum: 3007, time: 'night', offsets: [[3.5, 0], [-3.5, 0], [0, 0]] },
+  // New Ofcol in the storybook kit: a street of its town houses, and the Golden Citadel's stone hall and hallway
+  // with their tapestries and racks (sbmidgaard.js `isKeep`); load them with --query room=601.
+  { name: 'ofcol-street', vnum: 625, offsets: [[0, 0], [1.5, 0], [-1.5, 0], [0, 3.5], [0, -3.5]] },
+  { name: 'ofcol-hall', vnum: 688, offsets: [[3.5, 0], [-3.5, 0], [0, 3.5], [0, -3.5], [0, 0]] },
+  { name: 'ofcol-keep', vnum: 679, offsets: [[3.5, 0], [-3.5, 0], [0, 3.5], [0, -3.5], [0, 0]] },
 ];
 // Limits. BLACK is the max channel at or under which a pixel is "RGB 0".
 const MIN_ARM = 1.2;

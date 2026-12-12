@@ -410,6 +410,12 @@ function roomEmblem(name) {
   return null;
 }
 
+/** The Golden Citadel's narrow tall windows (outside and in, `sbWindowPlan`). */
+const KEEP_WIN = { w: 0.92, h: 1.72 };
+/** Honey-gold dressed stone of the Golden Citadel, and its darker courses. */
+const GOLD_STONE = 0xf5dca2;
+const GOLD_DARK = 0xd9b979;
+
 /** What a Midgaard room is, by its name: decides its shopfront, palette and windows. */
 export function sbRoomRole(room) {
   const name = room.name;
@@ -419,6 +425,10 @@ export function sbRoomRole(room) {
     isGuild: /\b(guild|swordsmen|thieves|cleric|mage|tournament|yard|sanctum)\b/i.test(name),
     isCivic: /\b(mayor|waiting|cityguard|captain|jail)\b/i.test(name),
     isJail: /\bjail\b/i.test(name),
+    // New Ofcol's Golden Citadel: honey-gold ashlar, battlements and turrets, not a cottage.
+    isKeep: /\b(citadel|dragon\s?lords?|dragon chamber)\b/i.test(name) || /^(above|in) the .*dragon/i.test(name),
+    // Out in New Ofcol's fields: one storey of rubble under a boarded loft and thatch.
+    isFarm: /\b(barn|chicken coop|coop|stable|byre|sty|shed|slaughterhouse|still room|granary)\b/i.test(name),
   };
 }
 
@@ -429,7 +439,7 @@ export function sbRoomRole(room) {
  * The inside of the room puts its panes at the same places (`sbIndoorInterior`).
  */
 export function sbWindowPlan({ room, sides, enclosed, hasBelow, SHELL }) {
-  const { isShop, isJail } = sbRoomRole(room);
+  const { isShop, isJail, isKeep } = sbRoomRole(room);
   const W = SHELL * 2;
   const plan = [[], [], [], []];
   for (let d = 0; d < 4; d++) {
@@ -447,7 +457,7 @@ export function sbWindowPlan({ room, sides, enclosed, hasBelow, SHELL }) {
         const xc = 2.1 + i * 3.6;
         plan[d].push(isShop && i === 1 && !hasBelow
           ? { s: xc - SHELL, sill: 0.85, w: 2.2, h: 1.45, shop: true }
-          : { s: xc - SHELL, sill: 0.98, w: isJail ? 0.85 : 1.25, h: isJail ? 1.0 : 1.45, jail: isJail });
+          : { s: xc - SHELL, sill: 0.98, w: isJail ? 0.85 : isKeep ? KEEP_WIN.w : 1.25, h: isJail ? 1.0 : isKeep ? KEEP_WIN.h : 1.45, jail: isJail });
       }
     }
   }
@@ -525,6 +535,92 @@ export function sbIndoorInterior({ batcher, chunk, room, pos, sides, enclosed, h
   return plan.map((list) => list.map((win) => [win.s - win.w / 2 - 0.2, win.s + win.w / 2 + 0.2]));
 }
 
+/** The Golden Citadel's upper storey: a window in every other bay, plain ashlar between. */
+const KEEP_CELLS = ['B<', 'S', 'W', 'S', 'S', 'W', 'S', 'B>'];
+
+/**
+ * A pointed freestone hood and sill round one of the Golden Citadel's windows
+ * on the wall frame `f` (already proud), the opening's foot at (xc, sill).
+ */
+function keepWindowDress(geo, f, xc, sill, w, h) {
+  geo.push(frameMatrix([f.origin[0] + f.right[0] * xc, f.origin[1] + sill, f.origin[2] + f.right[2] * xc], f.right, Y, f.normal));
+  const so = { mat: 'freestone', color: 0xf3e2bd };
+  for (const sx of [-1, 1]) geo.box(sx * (w / 2 + 0.13), h / 2, 0.012, 0.16, h + 0.04, 0.1, so);
+  // A hood-moulded lintel with a gold keystone over the head.
+  geo.box(0, h + 0.12, 0.02, w + 0.56, 0.2, 0.12, { ...so, chamfer: 0.02 });
+  geo.box(0, h + 0.16, 0.06, 0.24, 0.3, 0.14, { ...so, color: GOLD_DARK });
+  geo.box(0, -0.06, 0.04, w + 0.4, 0.12, 0.16, { ...so, color: GOLD_DARK });
+  geo.pop();
+}
+
+/**
+ * The top of a storey of the Golden Citadel, in world coordinates: a corbel
+ * table, a crenellated parapet with a flat leaded roof inside it, and a
+ * corbelled bartizan with a gilt-tipped slate cone at each corner. `tall`
+ * (the citadel's upper floors) gives the bartizans spires and pennants.
+ */
+function keepBattlements(world, { x0, x1, z0, z1, y, tall = false, seed = 0 }) {
+  const { geo } = world;
+  const so = { mat: 'ashlar', color: GOLD_STONE };
+  const sd = { mat: 'freestone', color: GOLD_DARK };
+  const w = x1 - x0; const d = z1 - z0;
+  const cx = (x0 + x1) / 2; const cz = (z0 + z1) / 2;
+  const PH = 1.05; const T = 0.42;
+  // Flat leaded roof just below the parapet's foot.
+  geo.box(cx, y + 0.04, cz, w - 0.1, 0.08, d - 0.1, { mat: 'slate', color: 0x8a8f96, skip: ['-y'] });
+  // Corbel table: a proud moulded course on little corbels, all round.
+  const faces = [
+    // right = [nz, -nx] so that det(right, Y, normal) = +1 (see `edgeFrame`).
+    { o: [x1, z0], r: [-1, 0], n: [0, -1], L: w },
+    { o: [x1, z1], r: [0, -1], n: [1, 0], L: d },
+    { o: [x0, z1], r: [1, 0], n: [0, 1], L: w },
+    { o: [x0, z0], r: [0, 1], n: [-1, 0], L: d },
+  ];
+  for (const f of faces) {
+    geo.push(frameMatrix([f.o[0], y, f.o[1]], [f.r[0], 0, f.r[1]], Y, [f.n[0], 0, f.n[1]]));
+    // Parapet body, its outer face 0.16 proud of the wall below, on the corbel course.
+    geo.box(f.L / 2, -0.14, 0.08, f.L + 0.32, 0.28, 0.34, { ...sd, chamfer: 0.03 });
+    const nCorb = Math.max(4, Math.round(f.L / 0.9));
+    for (let i = 0; i < nCorb; i++) {
+      const u = (i + 0.5) * (f.L / nCorb);
+      geo.box(u, -0.42, 0.06, 0.24, 0.3, 0.2, sd);
+    }
+    geo.box(f.L / 2, PH / 2, 0.16 - T / 2, f.L + 0.32, PH, T, so);
+    // Merlons with a weathered cap; the gaps between are the crenels.
+    const nm = Math.max(3, Math.round(f.L / 1.55));
+    const step = f.L / nm;
+    for (let i = 0; i < nm; i++) {
+      const u = (i + 0.5) * step;
+      geo.box(u, PH + 0.42, 0.16 - T / 2, step * 0.58, 0.84, T, so);
+      geo.box(u, PH + 0.88, 0.16 - T / 2, step * 0.58 + 0.08, 0.08, T + 0.08, sd);
+    }
+    geo.pop();
+  }
+  // Corbelled bartizans at the four corners.
+  const corners = [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
+  corners.forEach(([px, pz], k) => {
+    const ox = Math.sign(px - cx) * 0.18; const oz = Math.sign(pz - cz) * 0.18;
+    const r = 0.95; const top = PH + (tall ? 1.9 : 1.4);
+    geo.pushTRS([px + ox, y, pz + oz], [0, 0, 0]);
+    geo.lathe([[0.05, -1.7], [r * 0.55, -1.35], [r * 0.85, -0.7], [r, -0.2], [r, top], [r + 0.12, top + 0.02], [r + 0.12, top + 0.22]],
+      { ...so, segs: 12, crease: 50 });
+    // Ring of corbels and a slit.
+    geo.lathe([[r + 0.02, -0.3], [r + 0.1, -0.22], [r + 0.1, -0.08], [r + 0.02, 0]], { ...sd, segs: 12, crease: 40 });
+    const out = Math.atan2(px - cx, pz - cz);
+    slit(world, [Math.sin(out) * (r + 0.02), top * 0.45, Math.cos(out) * (r + 0.02)], out - Math.PI / 2, 0.14, 0.7);
+    const rh = tall ? r * 3.6 : r * 2.6;
+    geo.lathe([[r + 0.28, top + 0.18], [r * 0.82, top + 0.6], [r * 0.4, top + rh * 0.55], [0.03, top + rh]],
+      { mat: 'slate', color: 0xdfe6ee, segs: 12, crease: 55, wobble: 0.015 });
+    geo.tube([[0, top + rh - 0.05, 0], [0, top + rh + 0.7, 0]], 0.022, { ...SWEPT, mat: 'iron', color: TINT.iron, sides: 5 });
+    ball(geo, [0, top + rh + 0.42, 0], 0.11, { mat: 'paint', color: GILT });
+    const tip = geo.toWorld([0, top + rh + 0.68, 0]);
+    geo.pop();
+    if (tall && (k + Math.round(seed * 4)) % 2 === 0) {
+      pennant(world, tip, { len: 1.9, w: 0.42, color: k % 2 ? 0xc9a23a : 0x7a2430, seed: k + Math.round(seed * 17), staff: 0.14 });
+    }
+  });
+}
+
 /**
  * Builds the complete storybook exterior shell (walls from ±5.3 to ±5.7,
  * doorway surrounds & reveals, shop windows, jettied upper storey(s), steep
@@ -544,7 +640,7 @@ export function sbIndoorExterior({
   const { geo } = world;
   const R = (k) => hash3(room.vnum * 7 + cell.x, cell.z * 11 + k, cell.level, 411);
 
-  const { isShop, isInn, isGuild, isCivic, isJail } = sbRoomRole(room);
+  const { isShop, isInn, isGuild, isCivic, isJail, isKeep, isFarm } = sbRoomRole(room);
 
   // Dimensions: inner skin ends at INNER = 5.3; outer wall face is SHELL = 5.7 (span W = 11.4).
   const INNER = ROOM / 2 + WALL_IN; // 5.3
@@ -554,27 +650,27 @@ export function sbIndoorExterior({
 
   // Ground floor clears DOOR_H (3.1 m) and buildShopSign (mounts below y = 3.6 m).
   const gH = hasBelow ? 3.2 : 3.85;
-  const uH = roomsAbove ? (LEVEL_H - gH) : (isGuild || isCivic || isInn ? 3.05 : 2.75);
+  const uH = roomsAbove ? (LEVEL_H - gH) : (isFarm ? 1.6 : isKeep ? 3.25 : isGuild || isCivic || isInn ? 3.05 : 2.75);
   const totalH = gH + uH;
 
   // Palette & material character by building role.
   const tint = isCivic ? TINT.cream : isInn ? 0xf3dcae : INFILL[Math.floor(R(1) * INFILL.length)];
   const timberTint = isInn ? 0xc8a48c : TIMBERS[Math.floor(R(2) * TIMBERS.length)];
   const shutterTint = SHUTTERS[Math.floor(R(3) * SHUTTERS.length)];
-  const [roofMat, roofTint] = isCivic || isJail
+  const [roofMat, roofTint] = isFarm ? ['thatch', 0xf2e6cc] : isCivic || isJail
     ? ['slate', 0xffffff]
     : isGuild ? ['slate', 0xe6edf4] : ROOFS[Math.floor(R(4) * ROOFS.length)];
-  const groundMat = isJail ? 'fieldstone'
+  const groundMat = isKeep ? 'ashlar' : isJail || isFarm ? 'fieldstone'
     : isCivic ? 'oldstone'
       : isGuild ? (R(5) < 0.6 ? 'ashlar' : 'brick')
         : isShop ? (R(5) < 0.5 ? 'brick' : R(5) < 0.85 ? 'ashlar' : 'stucco')
           : (R(5) < 0.55 ? 'ashlar' : 'brick');
-  const groundTint = groundMat === 'stucco' ? tint
+  const groundTint = isKeep ? GOLD_STONE : groundMat === 'stucco' ? tint
     : groundMat === 'oldstone' ? STONE : groundMat === 'ashlar' ? 0xf4ead8 : 0xffffff;
-  const masonryUpper = isJail || (isCivic && R(6) < 0.65);
-  const upperMat = masonryUpper ? (isJail ? 'ashlar' : 'oldstone') : (R(7) < 0.14 ? 'brick' : 'stucco');
-  const upperTint = upperMat === 'oldstone' ? STONE : upperMat === 'ashlar' ? 0xf4ead8 : upperMat === 'brick' ? 0xffffff : tint;
-  const timbered = !masonryUpper;
+  const masonryUpper = isJail || isKeep || (isCivic && R(6) < 0.65);
+  const upperMat = isFarm ? 'boards' : masonryUpper ? (isJail || isKeep ? 'ashlar' : 'oldstone') : (R(7) < 0.14 ? 'brick' : 'stucco');
+  const upperTint = isFarm ? 0xe8dccb : isKeep ? GOLD_STONE : upperMat === 'oldstone' ? STONE : upperMat === 'ashlar' ? 0xf4ead8 : upperMat === 'brick' ? 0xffffff : tint;
+  const timbered = !masonryUpper && !isFarm;
   const phase = () => 0.12 + world.rng.next() * 0.82;
 
   // Which sides are open doorways, and which face enclosed corridors/gates.
@@ -686,8 +782,9 @@ export function sbIndoorExterior({
           geo.pop();
         } else {
           windowOn(world, fw, [xc, 0.98], {
-            w: 1.35, h: 1.45, cols: 3, rows: 3, shutters: isJail ? null : shutterTint, phase: phase(),
+            w: 1.35, h: 1.45, cols: 3, rows: 3, shutters: isJail || isKeep ? null : shutterTint, phase: phase(),
           });
+          if (isKeep) keepWindowDress(geo, fw, xc, 0.98, 1.35, 1.45);
         }
       }
     } else {
@@ -698,9 +795,10 @@ export function sbIndoorExterior({
           windowOn(world, fw, [xc, 0.85], { w: 2.2, h: 1.45, cols: 4, rows: 3, kind: 'shop', phase: 0.3 });
         } else {
           windowOn(world, fw, [xc, 0.98], {
-            w: isJail ? 0.85 : 1.25, h: isJail ? 1.0 : 1.45, cols: 2, rows: 3,
-            shutters: !isJail && i !== 1 ? shutterTint : null, phase: phase(),
+            w: isJail ? 0.85 : isKeep ? KEEP_WIN.w : 1.25, h: isJail ? 1.0 : isKeep ? KEEP_WIN.h : 1.45, cols: 2, rows: isKeep ? 4 : 3,
+            shutters: !isJail && !isKeep && i !== 1 ? shutterTint : null, phase: phase(),
           });
+          if (isKeep) keepWindowDress(geo, fw, xc, 0.98, KEEP_WIN.w, KEEP_WIN.h);
         }
       }
     }
@@ -709,7 +807,7 @@ export function sbIndoorExterior({
   // --- Upper storey (y0 + gH .. y0 + totalH): jettied on free street faces! ---
   // Keep rooms with another room directly above (#3006 under #3008) plumb so
   // both storeys align seamlessly without a protruding ledge at LEVEL_H.
-  const J = (masonryUpper || roomsAbove) ? 0 : (hasBelow ? 0.28 : 0.34);
+  const J = (masonryUpper || roomsAbove || isFarm) ? 0 : (hasBelow ? 0.28 : 0.34);
   // Per-direction outer radius of the upper floor: SHELL + J on free faces, SHELL on enclosed/gated faces.
   const uDist = [0, 1, 2, 3].map((d) => SHELL + (freeDir[d] ? J : 0));
   // Upper rectangle corners: x in [-uDist[3], +uDist[1]], z in [-uDist[0], +uDist[2]].
@@ -750,25 +848,26 @@ export function sbIndoorExterior({
   }
 
   // Upper floor walls, 3D half-timbered bays, leaded windows & flower boxes.
-  const boxes = !isJail && R(14) < 0.7;
-  const shutters = !isJail && R(15) < 0.55;
-  const bandStorey = (isInn || isGuild) && R(16) < 0.45;
+  const boxes = !isJail && !isKeep && !isFarm && R(14) < 0.7;
+  const shutters = !isJail && !isKeep && R(15) < 0.55;
+  const bandStorey = !isKeep && (isInn || isGuild) && R(16) < 0.45;
   const underFill = R(17) < 0.5 ? 'saltire' : 'studs';
   for (const uf of upperFaces) {
     // Extend walls slightly down/up to meet eaves cleanly.
     wallRect(world, uf, 0, 0, uf.w, uH + (roomsAbove ? 0 : 0.12), { mat: upperMat, tint: upperTint, eaves: !roomsAbove });
     if (enclosed[uf.d] && y0 + gH < y0 + CEIL + 0.5) continue;
     const nb = 8;
-    const baseCells = bandStorey ? ['B<', 'W', 'W', 'W', 'W', 'W', 'W', 'B>'] : CELL_PATTERNS[8][Math.floor(R(20 + uf.d) * 2)];
+    const baseCells = isKeep ? KEEP_CELLS
+      : bandStorey ? ['B<', 'W', 'W', 'W', 'W', 'W', 'W', 'B>'] : CELL_PATTERNS[8][Math.floor(R(20 + uf.d) * 2)];
     if (timbered) {
       timberBays(world, uf, { w: uf.w, h: uH, cells: baseCells, rail: 0.78, under: underFill, tint: timberTint, sill: J === 0, plate: true });
     }
     const spans = bayEdges(uf.w, nb);
     const fw = proud(uf, timbered);
-    const wh = Math.min(1.32, uH - 1.15);
+    const wh = isKeep ? Math.min(KEEP_WIN.h, uH - 1.25) : Math.min(1.32, uH - 1.15);
     baseCells.forEach((c, i) => {
-      if (c !== 'W') return;
-      const [a, b] = spans[i]; const xc = (a + b) / 2; const ww = Math.min(1.12, b - a - 0.22);
+      if (c !== 'W' || isFarm) return;
+      const [a, b] = spans[i]; const xc = (a + b) / 2; const ww = isKeep ? 0.82 : Math.min(1.12, b - a - 0.22);
       const lone = baseCells[i - 1] !== 'W' && baseCells[i + 1] !== 'W';
       windowOn(world, fw, [xc, 0.94], {
         w: ww, h: wh, cols: 2, rows: 3,
@@ -797,9 +896,11 @@ export function sbIndoorExterior({
 
   // --- Steep storybook pitched roof, gables, dormers, chimneys & guild bell turret ---
   // Skip roof when another room sits directly above (e.g., #3006 under #3008)!
-  if (!roomsAbove) {
+  if (!roomsAbove && isKeep) {
+    keepBattlements(world, { x0: ux0, x1: ux1, z0: uz0, z1: uz1, y: y0 + totalH, tall: cell.level >= 2, seed: R(40) });
+  } else if (!roomsAbove) {
     const ridgeAlongX = (mainDir === 0 || mainDir === 2) ? R(30) < 0.65 : R(30) >= 0.65;
-    const pitch = isGuild || isCivic ? 52 : 48 + R(31) * 6;
+    const pitch = isFarm ? 54 : isGuild || isCivic ? 52 : 48 + R(31) * 6;
     const sag = 0.06 + R(32) * 0.06;
     const L = ridgeAlongX ? uW : uD;
     const D = ridgeAlongX ? uD : uW;
@@ -812,7 +913,7 @@ export function sbIndoorExterior({
     // Storybook dormers on both eave slopes (2 per side, facing open sides!).
     const eaveDirs = ridgeAlongX ? [[1, 2], [-1, 0]] : [[1, 1], [-1, 3]];
     for (const [sideSgn, dirIdx] of eaveDirs) {
-      if (enclosed[dirIdx]) continue;
+      if (enclosed[dirIdx] || isFarm) continue;
       for (const u of [-0.24, 0.24]) {
         dormer(world, pr, {
           x: u * L, side: sideSgn, w: 1.35, h: 1.1, tint: upperTint, mat: upperMat,
@@ -841,11 +942,12 @@ export function sbIndoorExterior({
     }
 
     // Tapering stone/brick chimney stack (and smoke on inns/bakery/shops).
+    const hearth = !isFarm || /still|slaughter/i.test(room.name);
     const chOff = (R(35) > 0.5 ? 1 : -1) * (L * 0.28);
     const chX = uCx + (ridgeAlongX ? chOff : 0.9);
     const chZ = uCz + (ridgeAlongX ? 0.9 : chOff);
-    chimney(world, { x: chX, z: chZ, y0: y0 + totalH + pr.rise * 0.4, top: y0 + totalH + pr.rise + 1.05, w: 1.15, d: 0.85, mat: R(36) < 0.7 ? 'brick' : 'pebble' });
-    if ((isInn || /bakery/i.test(room.name) || R(37) < 0.22) && world.emitters.length) {
+    if (hearth) chimney(world, { x: chX, z: chZ, y0: y0 + totalH + pr.rise * 0.4, top: y0 + totalH + pr.rise + 1.05, w: 1.15, d: 0.85, mat: R(36) < 0.7 ? 'brick' : 'pebble' });
+    if (hearth && (isInn || /bakery/i.test(room.name) || R(37) < 0.22) && world.emitters.length) {
       const e = world.emitters[world.emitters.length - 1];
       decor.push({ kind: 'smoke', x: e.pos[0], y: e.pos[1], z: e.pos[2], thin: true });
     }
@@ -1642,6 +1744,30 @@ function oakChest(geo, x, w = 0.96, h = 0.56) {
 }
 
 /** Wall-mounted heraldic Coat of Arms or crossed shields (depth <= 0.11 m, zero floor footprint). */
+/**
+ * A tapestry hung from an iron rod, wall-local (x along, y up, z out): a
+ * gold-bordered field of `color` with a gilt lozenge and a fringe, kept under
+ * the 2.9 m wall torches.
+ */
+function tapestry(geo, x, y, color) {
+  const z = 0.03; const w = 0.92; const h = 1.24;
+  geo.tube([[x - w / 2 - 0.08, y + h / 2 + 0.06, z + 0.03], [x + w / 2 + 0.08, y + h / 2 + 0.06, z + 0.03]], 0.014, { ...SWEPT, mat: 'iron', color: TINT.iron, sides: 6 });
+  for (const s of [-1, 1]) ball(geo, [x + s * (w / 2 + 0.09), y + h / 2 + 0.06, z + 0.03], 0.03, { mat: 'paint', color: GILT });
+  geo.box(x, y, z, w, h, 0.016, { mat: 'cloth', color });
+  // Gold border, proud of the field.
+  geo.box(x, y + h / 2 - 0.05, z + 0.01, w, 0.07, 0.01, { mat: 'paint', color: GILT });
+  geo.box(x, y - h / 2 + 0.08, z + 0.01, w, 0.07, 0.01, { mat: 'paint', color: GILT });
+  for (const s of [-1, 1]) geo.box(x + s * (w / 2 - 0.05), y, z + 0.01, 0.06, h - 0.1, 0.01, { mat: 'paint', color: GILT });
+  // A gilt lozenge and a little crown over it.
+  geo.pushTRS([x, y + 0.02, z + 0.014], [0, 0, Math.PI / 4]);
+  geo.box(0, 0, 0, 0.3, 0.3, 0.01, { mat: 'paint', color: GILT });
+  geo.box(0, 0, 0.004, 0.18, 0.18, 0.01, { mat: 'cloth', color });
+  geo.pop();
+  geo.box(x, y + 0.34, z + 0.014, 0.22, 0.08, 0.01, { mat: 'paint', color: GILT });
+  // A fringe of tabs along the foot.
+  for (let i = 0; i < 7; i++) geo.box(x - w / 2 + 0.08 + i * ((w - 0.16) / 6), y - h / 2 - 0.05, z, 0.07, 0.1, 0.012, { mat: 'paint', color: GILT });
+}
+
 function wallHeraldry(geo, x, y, kind) {
   const z = 0.04;
   if (kind === 'crest') {
@@ -1777,7 +1903,38 @@ export function sbDressInterior({
   const name = room.name;
   const rugSafe = stairDir < 0;
 
-  if (v === 3009 || /bakery/i.test(name)) {
+  if (sbRoomRole(room).isKeep) {
+    // "Rich golden tapestries drape the walls"; in the Hall of the DragonLords
+    // "weapons of all types are mounted on the walls".
+    if (rugSafe) { wovenRug(geo, pos.x, pos.z, y0, 5.0, 3.6, 0x7a1e26, 0x4c1218, 0xd8b04c); placed++; }
+    // 1.7 m either side of the middle of a wall with no way through (clear of
+    // a middle torch or a flanking pair), 3.85 m out on one with a doorway
+    // (past the torches either side of it at 2.4 m), never over a window; the
+    // strip of floor before each is taken so no rack or chest stands there.
+    let hung = 0;
+    for (const d of [0, 2, 1, 3]) {
+      if (hung >= 2 || d === stairDir) continue;
+      const c = Math.round(Math.cos(WALL_FACE[d]));
+      const sn = Math.round(Math.sin(WALL_FACE[d]));
+      for (const along of sides[d] ? [-3.85, 3.85] : [-1.7, 1.7]) {
+        if (hung >= 2 || hitsWindow(d, along, 1.1)) continue;
+        if (plan.tall?.[d]?.some(([a0, a1]) => along + 0.55 > a0 && along - 0.55 < a1)) continue;
+        const r = plan.rect(d, along - 0.55, along + 0.55, -IN, -IN + 0.4);
+        if (!plan.clear(r, 0.05)) continue;
+        plan.take(r);
+        geo.push(frameMatrix([pos.x + sn * (-IN), y0, pos.z + c * (-IN)], [c, 0, -sn], Y, [sn, 0, c]));
+        tapestry(geo, along, 1.5, hung ? 0x24406e : 0x7a1e26);
+        geo.pop();
+        hung++; placed++;
+      }
+    }
+    if (/dragonlords|hall|chamber/i.test(name)) {
+      tryWall(1.6, 0.54, 1.85, true, (ax) => weaponRack(geo, ax, 1.55));
+      tryWallMount(1.5, 1.56, (ax, ym) => wallHeraldry(geo, ax, ym, 'shields'), [3, 1, 0, 2]);
+    } else {
+      tryWall(1.05, 0.64, 0.6, false, (ax) => oakChest(geo, ax, 0.98, 0.58));
+    }
+  } else if (v === 3009 || /bakery/i.test(name)) {
     // The Bakery: bread & pastry shelves + flour sacks & bread baskets.
     tryWall(1.65, 0.48, 1.9, true, (ax) => wallShelfUnit(world, ax, 1.6, 1.9, 'bakery', v));
     tryGoodsCluster('bakery');
@@ -1962,3 +2119,145 @@ export function sbAlleyExtras({ room, cell, pos, sides, batcher, chunk, collider
   }
   world.clearRecords();
 }
+
+
+// =========================================================================
+// 8. ENCLOSED CORRIDORS SEEN FROM OUTSIDE (storybook towns)
+// =========================================================================
+
+/**
+ * The outside of an enclosed corridor cell between two indoor rooms, which
+ * diku3d draws as a 13 m box of the rooms' inner plaster with a flat slab on
+ * top. `closed` are the cell's walled sides; the skin stands 0.02 m inside
+ * the cell's edge, in front of the plaster box (build.js pulls that 0.06 m
+ * in), so it needs no collider of its own. A `keep`'s corridor is a curtain
+ * wall of the Golden Citadel: gold ashlar, arrow slits and battlements. Any
+ * other is a timber-framed link block under a low claytile roof, gabled along
+ * a straight run and hipped where the corridor turns. `open` are its ways
+ * through; `roofed` is false where a room or corridor stands on top.
+ */
+export function sbCorridorSkin({ batcher, chunk, pos, y, closed, open, ext = [0, 0, 0, 0], keep, roofed, seed, CELL, CEIL, SLAB }) {
+  const world = sbAt(y);
+  world.geo.lean = true;
+  const { geo } = world;
+  const hc = CELL / 2;
+  const D = hc - 0.02;
+  const H = CEIL + SLAB;
+  const R = (k) => ((Math.sin(seed * 9301 + k * 49297) * 233280) % 1 + 1) % 1;
+  const infill = INFILL[Math.floor(R(1) * INFILL.length)];
+  const timberTint = TIMBERS[Math.floor(R(2) * TIMBERS.length)];
+  // The way a direction [x, z] points, as a DIR_STEP index.
+  const dirOf = (x, z) => [0, 1, 2, 3].find((k) => DIR_STEP[k][0] === Math.round(x) && DIR_STEP[k][2] === Math.round(z));
+  // Where a corridor opens into a room, the 0.8 m between the cell's edge and
+  // the room's wall is a plaster stub: carried on over it, 0.03 m proud of it.
+  const stubs = (d) => {
+    const [nx, , nz] = DIR_STEP[d];
+    const rx = nz; const rz = -nx;
+    const out = [];
+    for (const [sgn, k] of [[-1, dirOf(-rx, -rz)], [1, dirOf(rx, rz)]]) {
+      const e = ext[k] || 0;
+      if (e <= 0) continue;
+      const a0 = sgn < 0 ? -hc - e : hc;
+      out.push({
+        origin: [pos.x + nx * (hc + 0.03) + rx * a0, y, pos.z + nz * (hc + 0.03) + rz * a0],
+        right: [rx, 0, rz], normal: [nx, 0, nz], w: e,
+      });
+    }
+    return out;
+  };
+  for (const d of closed) {
+    for (const sf of stubs(d)) {
+      wallRect(world, sf, 0, 0, sf.w, H, keep ? { mat: 'ashlar', tint: GOLD_STONE, ground: true } : { mat: 'stucco', tint: infill, ground: true });
+      if (keep && roofed) {
+        geo.push(frameMatrix([sf.origin[0], y + H, sf.origin[2]], sf.right, Y, sf.normal));
+        geo.box(sf.w / 2, -0.1, 0.06, sf.w, 0.2, 0.22, { mat: 'freestone', color: GOLD_DARK });
+        geo.box(sf.w / 2, 0.95 / 2, 0.08 - 0.21, sf.w, 0.95, 0.42, { mat: 'ashlar', color: GOLD_STONE });
+        geo.pop();
+      }
+    }
+  }
+  for (const d of closed) {
+    const [nx, , nz] = DIR_STEP[d];
+    const rx = nz; const rz = -nx;
+    const f = {
+      origin: [pos.x + nx * D - rx * D, y, pos.z + nz * D - rz * D],
+      right: [rx, 0, rz], normal: [nx, 0, nz], w: D * 2,
+    };
+    if (keep) {
+      wallRect(world, f, 0, 0, f.w, H, { mat: 'ashlar', tint: GOLD_STONE, ground: true });
+      geo.push(frameMatrix(f.origin, f.right, Y, f.normal));
+      // Battered plinth and a string course.
+      geo.box(f.w / 2, 0.3, 0.05, f.w, 0.6, 0.1, { mat: 'freestone', color: GOLD_DARK, skip: ['-y'], chamfer: 0.03 });
+      geo.box(f.w / 2, H * 0.62, 0.03, f.w, 0.16, 0.06, { mat: 'freestone', color: GOLD_DARK });
+      geo.pop();
+      for (const u of [0.25, 0.75]) {
+        const sx = f.origin[0] + rx * f.w * u + nx * 0.01;
+        const sz = f.origin[2] + rz * f.w * u + nz * 0.01;
+        slit(world, [sx, y + H * 0.38, sz], Math.atan2(nx, nz) - Math.PI / 2, 0.16, 0.95);
+      }
+    } else {
+      // Dressed stone ground course, timber-framed plaster over it.
+      const base = 1.0;
+      wallRect(world, f, 0, 0, f.w, base, { mat: 'ashlar', tint: 0xf4ead8, ground: true });
+      wallRect(world, f, 0, base, f.w, H - base, { mat: 'stucco', tint: infill, eaves: roofed });
+      geo.push(frameMatrix(f.origin, f.right, Y, f.normal));
+      geo.box(f.w / 2, base, 0.04, f.w, 0.1, 0.1, { mat: 'freestone', color: 0xe6dccb });
+      geo.pop();
+      const pf = proud({ ...f, origin: [f.origin[0], y + base, f.origin[2]] }, true);
+      timberBays(world, pf, { w: f.w, h: H - base, cells: CORRIDOR_CELLS[Math.floor(R(3 + d) * CORRIDOR_CELLS.length)], rail: 1.6, under: 'studs', tint: timberTint, sill: true, plate: true });
+    }
+  }
+  if (!roofed) { flushToBatcher(world, batcher, chunk); world.clearRecords(); return; }
+  if (keep) {
+    // Parapet and merlons along the closed sides only: the open ends run into the towers.
+    for (const d of closed) {
+      const [nx, , nz] = DIR_STEP[d];
+      const rx = nz; const rz = -nx;
+      geo.push(frameMatrix([pos.x + nx * D - rx * D, y + H, pos.z + nz * D - rz * D], [rx, 0, rz], Y, [nx, 0, nz]));
+      const L = D * 2; const T = 0.42; const PH = 0.95;
+      geo.box(L / 2, -0.1, 0.06, L, 0.2, 0.22, { mat: 'freestone', color: GOLD_DARK });
+      geo.box(L / 2, PH / 2, 0.08 - T / 2, L, PH, T, { mat: 'ashlar', color: GOLD_STONE });
+      const nm = Math.round(L / 1.55); const step = L / nm;
+      for (let i = 0; i < nm; i++) {
+        const u = (i + 0.5) * step;
+        geo.box(u, PH + 0.4, 0.08 - T / 2, step * 0.58, 0.8, T, { mat: 'ashlar', color: GOLD_STONE });
+        geo.box(u, PH + 0.84, 0.08 - T / 2, step * 0.58 + 0.08, 0.08, T + 0.08, { mat: 'freestone', color: GOLD_DARK });
+      }
+      geo.pop();
+    }
+    geo.box(pos.x, y + H + 0.04, pos.z, CELL - 0.1, 0.08, CELL - 0.1, { mat: 'slate', color: 0x8a8f96, skip: ['-y'] });
+  } else {
+    const [roofMat, roofTint] = ROOFS[Math.floor(R(9) * ROOFS.length)];
+    const straight = open.length === 2 && (open[0] + 2) % 4 === open[1];
+    if (straight) {
+      // Ridge along the run, carried 0.8 m on into the rooms' cells to meet their walls.
+      const alongX = open.includes(1);
+      const L = CELL + 1.6;
+      geo.pushTRS([pos.x, y, pos.z], [0, alongX ? 0 : Math.PI / 2, 0]);
+      const pr = pitchedRoof(world, { x0: -L / 2, x1: L / 2, d: CELL - 0.04, H, pitch: 30, ov: 0.45, sag: 0.05, mat: roofMat, tint: roofTint });
+      geo.pop();
+      for (const s of [-1, 1]) {
+        // Gable ends where the roof meets the rooms: plaster, in case a room's eaves are lower.
+        const gx = alongX ? pos.x + s * L / 2 : pos.x;
+        const gz = alongX ? pos.z : pos.z + s * L / 2;
+        const n = alongX ? [s, 0, 0] : [0, 0, s];
+        const r = [n[2], 0, -n[0]];
+        const half = (CELL - 0.04) / 2;
+        wallGable(world, { origin: [gx - r[0] * half, y + H, gz - r[2] * half], right: r, normal: n, w: half * 2 }, 0, 0, half * 2, pr.rise, { mat: 'stucco', tint: infill });
+      }
+    } else {
+      const c = hc - 0.02;
+      sbHipRoof(geo, [{ x: pos.x - c, z: pos.z - c }, { x: pos.x + c, z: pos.z - c }, { x: pos.x + c, z: pos.z + c }, { x: pos.x - c, z: pos.z + c }],
+        y + H, CELL * 0.29, 0.45, roofMat, roofTint);
+    }
+  }
+  flushToBatcher(world, batcher, chunk);
+  world.clearRecords();
+}
+
+/** Timber patterns for a 13 m corridor face (no windows: the corridor has none inside). */
+const CORRIDOR_CELLS = [
+  ['B<', 'S', 'X', 'S', 'S', 'X', 'S', 'B>'],
+  ['B<', 'C', 'S', 'X', 'X', 'S', 'C', 'B>'],
+  ['K<', 'S', 'S', 'X', 'X', 'S', 'S', 'K>'],
+];

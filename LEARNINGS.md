@@ -6,6 +6,42 @@ are promoted from, with the measurements that settled each one. Add to the
 top, date the section, keep the numbers: a finding without its measurement
 is an opinion.
 
+## 2026-12-12 — Storybook beyond Midgaard: New Ofcol and the Shire
+
+- **The storybook kit was Midgaard-only by fifteen `'midgaard.are'` tests.**
+  Folding them into `sbTown(room)` / `footedHere` over `SB_TOWNS` turned New
+  Ofcol (206 rooms, the same kind of busy town still in plain box houses) into
+  a storybook town in one step: house rows, fillers, corner houses, kerbs,
+  lamps, festoons and interiors carry over unchanged because they only read
+  the grid. Midgaard-only dressing keyed on vnums (squares, temple, mayor)
+  stays Midgaard's without further gating.
+- **A name decides what a room is outside, and a cottage skin on everything
+  was wrong twice.** New Ofcol's Golden Citadel (30 rooms over 5 levels) came
+  out as a ring of half-timbered cottages with plaster corridor boxes between
+  them; its farm (barn, coop, shed, slaughterhouse) as three-storey town
+  houses in the fields. `sbRoomRole.isKeep` / `isFarm` fixed both from names
+  alone; the citadel now reads as a castle from the town gate (aerial and
+  eye-level screenshots), its corridors as crenellated curtain walls.
+- **Enclosed corridors had no outside.** `buildAlley` drew a 13 m corridor as
+  the rooms' inner plaster box both sides with a flat slab on top, which only
+  ever showed from outside where rooms stand in the open (citadels, farms).
+  The skin had to stand 0.02 m inside the cell edge with the box pulled 0.06 m
+  in -- and the slab and wall ends trimmed on walled sides only, since open
+  ends must still meet the next cell -- or the slab's side band and the box
+  ends showed 2 cm proud of it. The 0.8 m between a corridor's cell edge and
+  a room's wall is a plaster stub drawn flush with the cell edge; it is
+  covered by a sheet 0.03 m proud of it.
+- **`let builtAbove` collided with a local `const builtAbove` in `raise`**:
+  assigning the module variable from inside `raise` hit the local's temporal
+  dead zone and threw `Cannot access 'builtAbove' before initialization` at
+  load. Module-level hooks set by `raise` are prefixed `sb`.
+- **The Shire's "cottage in its own garden" filler was a 12 m plaster box.**
+  The storybook kit's own `cottage` kind (one storey, dormers, a cross wing,
+  flower boxes, porch hood) in a drystone-walled garden open to the street
+  matches the hobbit houses next to it; colliders come from the kit's
+  `world.colliders` (type `box`, `hw`/`hd`), read before the garden wall adds
+  its own. `thatch` and `boards` had to be added to `bridge.js` `SURFACE`.
+
 ## 2026-12-11 — Midgaard storybook polish, lighting contrast, interiors & triangle diet
 
 An independent visual judge pass (126 screenshots across Midgaard at noon,

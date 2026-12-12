@@ -35,10 +35,12 @@ import { flushToBatcher } from './sb/bridge.js';
 import { stall as sbStall, festoon as sbFestoonLine, festoonMast as sbFestoonMast, AWNINGS as SB_AWNINGS } from './sb/props.js';
 import { boat as sbBoat, mooringPole as sbMooringPole } from './sb/boats.js';
 import { climber as sbClimber } from './sb/flora.js';
+import { stoneWall as sbStoneWall } from './sb/arch.js';
 import {
   sbCornerHouse, sbIndoorExterior, sbIndoorInterior, sbWindowPlan, sbTempleCrown, sbAltarRoof,
   sbTownWall, sbWallTower, sbGatehouse, sbMarketClockTower,
   sbStreetLamp, sbWashingAcross, sbSquareExtras, sbDressInterior, sbAlleyExtras,
+  sbCorridorSkin, sbRoomRole,
 } from './sbmidgaard.js';
 /** Panelling in a storybook room stops under the window sills (sbmidgaard.js sbWindowPlan: 0.85 m). */
 const SB_WAINSCOT_H = 0.8;
@@ -378,12 +380,19 @@ const WINTER = {
   rooftile: 'snowroof', thatch: 'snowthatch',
 };
 
+/**
+ * The towns the storybook kit (src/sb) builds: Midgaard and New Ofcol (with
+ * its gatehouse file). Everything storybook asks `sbTown(room)` or
+ * `footedHere(cell)`, never an area file by name.
+ */
+const SB_TOWNS = new Set(['midgaard.are', 'ofcol.are', 'ofcol2.are']);
+const sbTown = (room) => !!room && SB_TOWNS.has(room.areaFile);
 /** Midgaard's ceremonial squares (Temple Square, Market Square, Common Square): flagged rather than cobbled. */
 const SB_FLAGGED_ROOMS = new Set([3005, 3014, 3025]);
 /** Smooth world-space tonal drift across Midgaard's outdoor paving (continuous across cells, zero tiling bands). */
 const sbPaveTone = (x, _y, z) => 0.90 + 0.10 * (Math.sin(x * 0.11 + Math.cos(z * 0.09) * 1.4) * 0.55 + Math.cos(z * 0.13 - x * 0.07) * 0.45);
-/** True when `spot` or any orthogonal neighbour belongs to Midgaard's street footprint. */
-const midgaardNear = (spot) => footedHere(spot)
+/** True when `spot` or any orthogonal neighbour belongs to a storybook town's street footprint. */
+const sbTownNear = (spot) => footedHere(spot)
   || DIR_STEP.some(([dx, , dz]) => footedHere({ level: spot.level, x: spot.x + dx, z: spot.z + dz }));
 
 class Batcher {
@@ -2371,7 +2380,7 @@ function mooredBoats({ plan, world, batcher, chunkOf, addCollider }) {
   for (const c of plan.values()) {
     if (c.under || c.out >= 0 || c.rapids >= 0 || c.stair >= 0 || c.deck.size) continue;
     const room = c.room !== null ? world.rooms.get(c.room) : null;
-    if (room ? room.areaFile !== 'midgaard.are' : !footedHere(c)) continue;
+    if (room ? !sbTown(room) : !footedHere(c)) continue;
     const wet = [...c.wet];
     if (wet.length !== 2 || (wet[0] + 2) % 4 !== wet[1]) continue;
     const r = (k) => hash3(c.x, c.z, c.level, 700 + k);
@@ -4221,8 +4230,14 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
   footedHere = ({ level, x, z }) => {
     const v = layout.at(level, x, z);
     const room = v !== undefined ? world.rooms.get(v) : layout.passageAt(level, x, z)?.from.room;
-    return room?.areaFile === 'midgaard.are';
+    return sbTown(room);
   };
+  sbShireHere = ({ level, x, z }) => {
+    const v = layout.at(level, x, z);
+    const room = v !== undefined ? world.rooms.get(v) : layout.passageAt(level, x, z)?.from.room;
+    return !!room && isShire(room);
+  };
+  sbBuiltAbove = ({ level, x, z }) => layout.at(level + 1, x, z) !== undefined || !!layout.passageAt(level + 1, x, z);
   // The streets between rooms of different height, which are ramps (surface.js).
   const inclineMap = inclines(layout, lifts, (v) => isOpenAir(world.rooms.get(v)));
   // Ground raised under a building, which nav.js and motion.js stand
@@ -4408,7 +4423,7 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
     // park room asks that same function for its surface -- and the paving
     // between two park cells is the path the mud says runs through them.
     if (isPark(room)) mats.floor = 'grass';
-    if (sbRows && room.areaFile === 'midgaard.are' && cell.level >= 0 && mats.floor === 'cobble') {
+    if (sbRows && (sbTown(room) || isShire(room)) && cell.level >= 0 && mats.floor === 'cobble') {
       mats.floor = SB_FLAGGED_ROOMS.has(room.vnum) ? 'sbflagstone' : 'sbcobble';
     }
     const sides = layout.sides.get(cell.vnum);
@@ -4418,12 +4433,15 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
     // the kits are dressed masonry and would look absurd in Moria.
     const hood = mats.hood;
     const ruin = hood === 'ruin';
-    const sbIndoor = sbRows && !openAir && room.areaFile === 'midgaard.are'
+    const sbIndoor = sbRows && !openAir && sbTown(room)
       && !mats.holy && !mats.cave && !mats.shire && !ruin
       && !(mats.said && mats.said.named === 'tree')
       && cell.level >= 0 && mats.shell?.kind !== 'log';
     // Inside, the plaster is limewashed smooth (textures.js `sblimewash`).
-    if (sbIndoor && mats.wallIn === 'plaster') mats.wallIn = 'sblimewash';
+    // ...but the Golden Citadel is dressed stone inside as out, on flagged floors.
+    const sbKeep = sbIndoor && sbRoomRole(room).isKeep;
+    if (sbIndoor && mats.wallIn === 'plaster') mats.wallIn = sbKeep ? 'dressing' : 'sblimewash';
+    if (sbKeep && WOODEN_FLOOR.has(mats.floor)) mats.floor = 'sbflagstone';
     // Where a storybook room's windows are (sbmidgaard.js sbWindowPlan): the
     // outside and the inside put their panes there, and the torches keep clear.
     const sbEnclosed = sbIndoor ? [0, 1, 2, 3].map((d) => !!(sides[d] && sides[d].kind === 'alley' && alleyEnclosed(sides[d].link))) : null;
@@ -5155,7 +5173,7 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
         }
       }
       if (!ruin) {
-        if (sbRows && kit === 'temple_' && room.areaFile === 'midgaard.are' && !roomsAbove(layout, cell)) {
+        if (sbRows && kit === 'temple_' && sbTown(room) && !roomsAbove(layout, cell)) {
           batcher.indoor = false;
           if (room.vnum === 3001) sbTempleCrown({ batcher, chunk, pos, yBase: pos.y + CEIL, lights });
           else sbAltarRoof({ batcher, chunk, pos, yBase: pos.y + CEIL });
@@ -5279,7 +5297,7 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
         // ...and panelling to below the window sills, and joists across the
         // ceiling where the room has no lining of its own. (Its windows from
         // inside go in once the furniture has said where it stands.)
-        if (!shellKind) {
+        if (!shellKind && !sbKeep) {
           buildWainscot({
             batcher, chunk, pos, sides, tint: [0.8, 0.68, 0.56], h: SB_WAINSCOT_H,
             beams: top === CEIL, holes: ceilHoles,
@@ -5406,7 +5424,7 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
       // The farmyard always dresses: an empty pig pen is a cobbled square with
       // pigs on it, and the trough is half of what makes it a pen.
       if (!bog && blank.length && wantsClutter(room)
-        && !(sbRows && room.areaFile === 'midgaard.are' && GATE_ROOM.test(room.name))
+        && !(sbRows && sbTown(room) && GATE_ROOM.test(room.name))
         && (farm || REFUSE.test(room.name) || hash3(room.vnum, 13, 0, 6) > 0.28)) {
         decor.push({
           // Against the new facade, not inside it.
@@ -5416,7 +5434,7 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
           props: hood ? (hood === 'nml' ? HOOD_NML_PROPS : HOOD_PROPS) : clutterProps(room),
         });
       }
-      if (sbRows && !underground(pos.y) && room.areaFile === 'midgaard.are' && /\b(alley|wall road)\b/i.test(room.name)) {
+      if (sbRows && !underground(pos.y) && sbTown(room) && /\b(alley|wall road)\b/i.test(room.name)) {
         sbAlleyExtras({ room, cell, pos, sides, batcher, chunk, colliders, addCollider, hash3 });
       }
     }
@@ -5721,7 +5739,7 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
       }
       if (wild.length) {
         const key = cellKey(spot.level, spot.x, spot.z);
-        const wallCobble = sbRows && !underground(pos.y) && midgaardNear(spot) ? 'sbcobble' : 'cobble';
+        const wallCobble = sbRows && !underground(pos.y) && sbTownNear(spot) ? 'sbcobble' : 'cobble';
         groundAt.set(key, wallCobble);
         batcher.add(plane(CELL, CELL, 3), wallCobble, place(pos.x, pos.y, pos.z), {
           chunk: chunkOf(spot), ao: wallCobble === 'sbcobble' ? sbPaveTone : null,
@@ -5758,7 +5776,7 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
         if (score > best) { best = score; sbFace = dir; }
       }
     }
-    const sbGround = sbFace >= 0 || (sbRows && spot.house && !spot.hood && !underground(pos.y) && midgaardNear(spot));
+    const sbGround = sbFace >= 0 || (sbRows && spot.house && !spot.hood && !underground(pos.y) && sbTownNear(spot));
     if (sbFace >= 0) spot.sb = true;
     if (sbGround && paved === 'cobble') groundAt.set(cellKey(spot.level, spot.x, spot.z), 'sbcobble');
     buildFiller({
@@ -5794,7 +5812,7 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
     // The model's town side is its +z; turn that away from the country.
     // Below the ground it is squat enough to stay under the slab above (`fitUnder`).
     const wallH = underground(pos.y) ? UNDER_CLEAR : 8.4;
-    const useSbWall = sbRows && !underground(pos.y) && midgaardNear(spot);
+    const useSbWall = sbRows && !underground(pos.y) && sbTownNear(spot);
     if (useSbWall) {
       sbTownWall({ batcher, chunk, wx, wz, y0: pos.y, dir, wallH, len: CELL, seed: hash3(spot.x, spot.z, dir, 61) });
     } else {
@@ -5951,7 +5969,7 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
   // its own things in them: stalls in the market, festoons over them all.
   if (sbRows && !vista) {
     for (const info of rooms.values()) {
-      if (info.unbuilt || !info.openAir || info.room.areaFile !== 'midgaard.are') continue;
+      if (info.unbuilt || !info.openAir || !sbTown(info.room)) continue;
       if (!/\b(square|market|plaza)\b/i.test(info.room.name)) continue;
       const pos = { ...worldOf(info.cell) }; pos.y += lifts.get(info.room.vnum) || 0;
       dressSquare({ room: info.room, cell: info.cell, pos, batcher, chunk: chunkOf(info.cell), colliders, addCollider, sides: layout.sides.get(info.room.vnum) });
@@ -7160,6 +7178,10 @@ const LIMEWASH = [[1, 0.98, 0.93], [1, 0.9, 0.72], [0.98, 0.86, 0.8], [0.88, 0.9
  * knows the layout; a street cell is read by the street through it.
  */
 let footedHere = () => false;
+// Whether a room or a corridor stands on the cell above ({ level, x, z }): set by `raise`.
+let sbBuiltAbove = () => false;
+// Whether a cell ({ level, x, z }) is a room or a street of the Shire's: set by `raise`.
+let sbShireHere = () => false;
 /** Foot of a house front: plinth, door step and gutter stone, in metres. */
 const PLINTH_H = 0.16;
 const STEP_H = 0.08;
@@ -7206,6 +7228,7 @@ function gableRoof(batcher, chunk, c, y, cross, overhang, ridge, rise, rot, roof
 
 function buildHouseRow(args) {
   if (sbRows && !underground(args.pos.y) && footedHere(args.cell)) return buildSbHouseRow(args);
+  if (sbRows && !underground(args.pos.y) && sbShireHere(args.cell)) return buildSbCottageRow(args);
   return buildBoxHouseRow(args);
 }
 
@@ -7571,6 +7594,198 @@ function buildSbHouseRow({ batcher, chunk, pos, dir, a0, a1, cell, salt, decor, 
   flushToBatcher(world, batcher, chunk);
   world.clearRecords();
   return { F, houses };
+}
+
+/**
+ * A house row in the Shire by the storybook kit's cottage (sb/house.js
+ * `cottage`): a hobbit village does not stand in burgage plots three storeys
+ * high, so where `buildBoxHouseRow` laid a terrace this lays one or two
+ * free-standing cottages -- one storey under thatch or shakes, a dormer or
+ * two, flower boxes, a porch hood, often a cross wing -- with a low drystone
+ * garden wall in the gaps between them. Same plots, fronts and colliders as
+ * the box row (the whole front line, to the eaves), and the same `houses`
+ * returned, so festoons and washing lines still find their ends.
+ */
+function buildSbCottageRow({ batcher, chunk, pos, dir, a0, a1, cell, salt, decor, lights, addCollider, fixLo = false, fixHi = false, face = STRAIGHT, room = false }) {
+  const F = rowFrame(pos, dir);
+  const y0 = pos.y;
+  const street = (dir + 2) % 4;
+  const [sdx, , sdz] = DIR_STEP[street];
+  const R = (i, k) => hash3(cell.x * 31 + i * 7 + dir, cell.z * 31 + k, cell.level, salt + 5);
+  if (!sbWorld) sbWorld = new SbWorld({ seed: 'midgaard', city: true });
+  const world = sbWorld;
+  world.clearRecords();
+  world.geo.lean = true;
+  world.heightAt = () => y0;
+
+  // One cottage to a short row, two to a long one.
+  const len = a1 - a0;
+  const n = len >= 11 ? 2 : 1;
+  const plots = [];
+  for (let i = 0; i < n; i++) plots.push([a0 + (len * i) / n, a0 + (len * (i + 1)) / n]);
+  const GAP = 0.55; // either side of a cottage, for the garden wall
+  const houses = [];
+  plots.forEach(([s0, s1], i) => {
+    const r = (k) => R(i, 10 + k);
+    const atEnd0 = i === 0 && fixLo; const atEnd1 = i === plots.length - 1 && fixHi;
+    const c0 = s0 + (atEnd0 ? 0.15 : GAP); const c1 = s1 - (atEnd1 ? 0.15 : GAP);
+    const fc0 = face.f(c0); const fc1 = face.f(c1);
+    const k0 = face.k(c0); const k1 = face.k(c1);
+    const pw = (end, q) => (end ? { a: c1 - k1 * (q - fc1), o: q } : { a: c0 - k0 * (q - fc0), o: q });
+    const W = (p) => F.at(p.a, p.o);
+    const front = (e) => {
+      const p = pw(0, fc0 - e); const q = pw(1, fc1 - e);
+      const A = W(p); const B = W(q);
+      const t = unit2(sub2(B, A));
+      let ns = { x: t.z, z: -t.x };
+      if (ns.x * sdx + ns.z * sdz < 0) ns = { x: -ns.x, z: -ns.z };
+      const on = (c, w = 0) => add2(add2(mid2(A, B), t, c), ns, w);
+      return { p, q, A, B, t, ns, len: len2(sub2(B, A)), on, rot: Math.atan2(-t.z, t.x), faceRot: Math.atan2(ns.x, ns.z) };
+    };
+    const fr = front(0);
+    const backA = W(pw(0, HALF)); const backB = W(pw(1, HALF));
+    const depth = Math.min(FRONTAGE_D + 1.2, Math.max(
+      (fr.A.x - backA.x) * fr.ns.x + (fr.A.z - backA.z) * fr.ns.z,
+      (fr.B.x - backB.x) * fr.ns.x + (fr.B.z - backB.z) * fr.ns.z, MIN_HOUSE_D));
+    const w = fr.len;
+    const c = fr.on(0, -depth / 2);
+    const style = {
+      kind: 'cottage', city: true,
+      roofMat: r(1) < 0.7 ? 'thatch' : r(1) < 0.9 ? 'shakes' : 'claytile',
+      ...(r(1) < 0.7 ? { roofTint: 0xffffff } : {}),
+      // A cross wing wants the room a cottage of nine metres has; on a narrower one the door goes in the middle.
+      wing: w >= 8.4 && r(2) < 0.5,
+      dormers: w < 6 ? 0 : r(3) < 0.5 ? 1 : 2,
+      timbered: r(4) < 0.35,
+      ...(w >= 4.2 && !room && r(5) < 0.55 ? { lantern: { lit: true } } : {}),
+    };
+    const seed = `s${cell.level}:${cell.x},${cell.z}:${dir}:${i}:${salt}`;
+    const res = sbHouse(world, { x: c.x, z: c.z, rot: fr.faceRot, w, d: depth, y: y0 }, seed, style);
+    if (lights && res.lamp?.pos) {
+      lights.push({ x: res.lamp.pos[0], y: res.lamp.pos[1], z: res.lamp.pos[2], color: 0xffb366, intensity: 6.5, radius: 9, flicker: true, outdoor: true });
+    }
+    // Cottage roses round the door side, or ivy, on half of them.
+    if (w >= 4.0 && r(6) < 0.5) {
+      const edgeSide = r(7) < 0.5 ? -1 : 1;
+      const vw = Math.min(1.3, w * 0.24);
+      const rightV = [fr.t.x, 0, fr.t.z];
+      const normV = [fr.ns.x, 0, fr.ns.z];
+      const sign = rightV[0] * normV[2] - rightV[2] * normV[0];
+      const rVec = sign < 0 ? [-rightV[0], 0, -rightV[2]] : rightV;
+      const along = edgeSide * (w / 2 - vw / 2 - 0.15) + (sign < 0 ? vw / 2 : -vw / 2);
+      const orig = fr.on(along, 0.04);
+      sbClimber(world, {
+        origin: [orig.x, y0 + 0.3, orig.z], right: rVec, normal: normV,
+        w: vw, h: 2.1, set: r(8) < 0.7 ? 'rose' : 'ivy', density: 1.5, size: 0.8,
+        seed: cell.x * 43 + cell.z * 19 + i * 7 + dir,
+        where: (u, v) => 1.15 - v * 0.7 - Math.abs(u - 0.5) * (0.9 + v * 0.7),
+      });
+    }
+    houses.push({ s0, s1, storeys: [[0, Math.min(res.ridge, 2.9), 0]], front });
+  });
+  // Low drystone garden walls in the gaps, on the front line, and the
+  // collider along the whole of it to the eaves as the box row had.
+  const wallAt = (a) => F.at(a, face.f(a) + 0.25);
+  const gaps = [];
+  plots.forEach(([s0, s1], i) => {
+    if (!(i === 0 && fixLo)) gaps.push([s0, s0 + GAP]);
+    if (!(i === plots.length - 1 && fixHi)) gaps.push([s1 - GAP, s1]);
+  });
+  for (const [g0, g1] of gaps) {
+    if (g1 - g0 < 0.2) continue;
+    const p = wallAt(g0 + 0.02); const q = wallAt(g1 - 0.02);
+    sbStoneWall(world, [[p.x, p.z], [q.x, q.z]], { h: 0.8, t: 0.4 });
+  }
+  {
+    const p = { a: a0, o: face.f(a0) }; const q = { a: a1, o: face.f(a1) };
+    frontColliders(F, addCollider, y0, y0 + 2.9, p.a, p.o, q.a, q.o, HALF);
+  }
+  for (const e of world.emitters) {
+    if (hash3(Math.round(e.pos[0] * 3), Math.round(e.pos[2] * 3), cell.level, 917) < 0.3) {
+      decor.push({ kind: 'smoke', x: e.pos[0], y: e.pos[1], z: e.pos[2], thin: true });
+    }
+  }
+  flushToBatcher(world, batcher, chunk);
+  world.clearRecords();
+  return { F, houses };
+}
+
+/**
+ * "A cottage in its own garden" behind a Shire frontage, by the storybook
+ * kit (sb/house.js `cottage`): one storey under deep thatch or shakes, a
+ * cross wing on some, flower boxes and roses, in a garden walled with low
+ * drystone and open towards the street it fronts (`faceRot`, diku's: the
+ * kit's front is the other way). Colliders: the cottage, its wing and stack,
+ * and the garden wall, which is knee-high and so not to be stepped over.
+ */
+function buildSbShireCottage({ batcher, chunk, x, y, z, faceRot, seed, addCollider, lights, decor }) {
+  if (!sbWorld) sbWorld = new SbWorld({ seed: 'midgaard', city: true });
+  const world = sbWorld;
+  world.clearRecords();
+  world.geo.lean = true;
+  world.heightAt = () => y;
+  const R = (k) => hash3(Math.round(x), Math.round(z), k, 731);
+  const rot = (faceRot ?? 0) + Math.PI;
+  // The kit's local +z (its front) in the world, and its +x.
+  const fx = Math.sin(rot); const fz = Math.cos(rot);
+  const rx = fz; const rz = -fx;
+  const wide = R(1) < 0.5;
+  const w = wide ? 9.0 : 7.6; const d = 5.6 + R(2) * 0.8;
+  // Set back from the street side, a front garden before the door.
+  const back = 1.1;
+  const cx = x - fx * back; const cz = z - fz * back;
+  const style = {
+    kind: 'cottage', city: true,
+    roofMat: R(3) < 0.78 ? 'thatch' : 'shakes',
+    ...(R(3) < 0.78 ? { roofTint: 0xffffff } : {}),
+    wing: wide && R(4) < 0.55, dormers: R(5) < 0.5 ? 1 : 2, timbered: R(6) < 0.3,
+    lantern: { lit: true },
+  };
+  const res = sbHouse(world, { x: cx, z: cz, rot, w, d, y }, `sc:${Math.round(x)},${Math.round(z)}:${Math.round(seed * 1e4)}`, style);
+  if (lights && res.lamp?.pos) {
+    lights.push({ x: res.lamp.pos[0], y: res.lamp.pos[1], z: res.lamp.pos[2], color: 0xffb366, intensity: 6.5, radius: 9, flicker: true, outdoor: true });
+  }
+  // The kit's own colliders, in its world: the body, the wing, the stack.
+  // (Read before the garden wall adds its own.) A cottage stands square to the grid, so its boxes are too.
+  for (const b of world.colliders) {
+    if (b.type !== 'box') continue;
+    const c = Math.abs(Math.cos(b.rot || 0)); const sn = Math.abs(Math.sin(b.rot || 0));
+    const ex = b.hw * c + b.hd * sn; const ez = b.hw * sn + b.hd * c;
+    addCollider(b.x - ex, b.x + ex, b.z - ez, b.z + ez, y, y + 3.0);
+  }
+  // A garden wall round the cell, 0.7 m in, open to the street for 3 m.
+  const I = HALF - 0.7;
+  const corner = (u, v) => [x + rx * u + fx * v, z + rz * u + fz * v];
+  const runs = [
+    [corner(-I, I), corner(-1.5, I)], [corner(1.5, I), corner(I, I)],
+    [corner(I, I), corner(I, -I)], [corner(I, -I), corner(-I, -I)], [corner(-I, -I), corner(-I, I)],
+  ];
+  for (const [a, b] of runs) {
+    sbStoneWall(world, [a, b], { h: 0.75, t: 0.4 });
+    const steps = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 1.2));
+    for (let i = 0; i < steps; i++) {
+      const t0 = i / steps; const t1 = (i + 1) / steps;
+      const p0 = [a[0] + (b[0] - a[0]) * t0, a[1] + (b[1] - a[1]) * t0];
+      const p1 = [a[0] + (b[0] - a[0]) * t1, a[1] + (b[1] - a[1]) * t1];
+      addCollider(Math.min(p0[0], p1[0]) - 0.22, Math.max(p0[0], p1[0]) + 0.22, Math.min(p0[1], p1[1]) - 0.22, Math.max(p0[1], p1[1]) + 0.22, y, y + 0.9);
+    }
+  }
+  // Roses up the front on most of them.
+  if (R(7) < 0.7) {
+    const vw = 1.2;
+    const along = (R(8) < 0.5 ? -1 : 1) * (w / 2 - 0.9);
+    const o = [cx + fx * (d / 2 + 0.04) + rx * (along - vw / 2), cz + fz * (d / 2 + 0.04) + rz * (along - vw / 2)];
+    sbClimber(world, {
+      origin: [o[0], y + 0.3, o[1]], right: [rx, 0, rz], normal: [fx, 0, fz],
+      w: vw, h: 2.0, set: 'rose', density: 1.5, size: 0.8, seed: Math.round(seed * 997),
+      where: (u, v) => 1.15 - v * 0.7 - Math.abs(u - 0.5) * (0.9 + v * 0.7),
+    });
+  }
+  for (const e of world.emitters) {
+    if (R(9) < 0.5) decor.push({ kind: 'smoke', x: e.pos[0], y: e.pos[1], z: e.pos[2], thin: true });
+  }
+  flushToBatcher(world, batcher, chunk);
+  world.clearRecords();
 }
 
 /**
@@ -8504,7 +8719,7 @@ function buildStreetLamp({ room, cell, pos, decor, lights, addCollider, instance
     addCollider(lx - 0.15, lx + 0.15, lz - 0.15, lz + 0.15, pos.y, pos.y + 2.6);
     return;
   }
-  if (sbRows && batcher && !underground(pos.y) && room.areaFile === 'midgaard.are') {
+  if (sbRows && batcher && !underground(pos.y) && sbTown(room)) {
     const turn = Math.atan2(sz, -sx);
     const armX = Math.cos(turn) * 0.34;
     const armZ = -Math.sin(turn) * 0.34;
@@ -9159,7 +9374,7 @@ function buildGatehouse({ batcher, instances, chunk, pos, dir, addCollider, room
   // The modelled gatehouse (setpiece.py `build_gatehouse`): drum towers
   // standing out in front of the gate, the footbridge between them, the
   // curtain carried to the cell's edge. Its front faces the room.
-  if (sbRows && !underground(pos.y) && room?.areaFile === 'midgaard.are') {
+  if (sbRows && !underground(pos.y) && sbTown(room)) {
     const rotY = FACE_ROT[dir];
     sbGatehouse({ batcher, chunk, pos, dir, lights });
     for (const s of [-1, 1]) {
@@ -9809,7 +10024,7 @@ function buildTownEdge({ edge, spot, pos, batcher, instances, model, chunk, addC
   }
   if (edge.kind === 'wall') {
     if (!instances || !instances.library.get('city_wall')) return false;
-    const wallCobble = sbRows && !underground(y) && midgaardNear(spot) ? 'sbcobble' : 'cobble';
+    const wallCobble = sbRows && !underground(y) && sbTownNear(spot) ? 'sbcobble' : 'cobble';
     groundAt.set(key, wallCobble);
     batcher.add(plane(CELL, CELL, 3), wallCobble, place(x, y, z), {
       chunk, ao: wallCobble === 'sbcobble' ? sbPaveTone : null,
@@ -10562,7 +10777,7 @@ function buildAlley({ batcher, instances = null, link, worldOf, chunkOf, addColl
   const source = isOpenAir(link.from.room) ? link.from.room : link.to.room;
   const mats = pickMaterials(source, source.area, true);
   const level = link.from.level;
-  if (sbRows && !enclosed && level >= 0 && source.areaFile === 'midgaard.are' && mats.floor === 'cobble') {
+  if (sbRows && !enclosed && level >= 0 && (sbTown(source) || isShire(source)) && mats.floor === 'cobble') {
     const flaggedLink = (SB_FLAGGED_ROOMS.has(link.from.vnum) || link.from.vnum === 3001)
       && (SB_FLAGGED_ROOMS.has(link.to.vnum) || link.to.vnum === 3001);
     mats.floor = flaggedLink ? 'sbflagstone' : 'sbcobble';
@@ -10587,6 +10802,11 @@ function buildAlley({ batcher, instances = null, link, worldOf, chunkOf, addColl
   // thatch, built per cell below.
   const passage = enclosed ? shirePassage(link) : null;
   const tunnel = !!passage;
+  const sbCorridor = sbRows && enclosed && level >= 0 && !underground(y)
+    && (sbTown(link.from.room) || sbTown(link.to.room));
+  // The Temple of Ofcol stands inside the Golden Citadel's walls: its corridors are the citadel's too.
+  const keepEnd = (room) => sbRoomRole(room).isKeep || (room.areaFile === 'ofcol2.are' && /\b(temple|anteroom)\b/i.test(room.name));
+  const sbCorridorKeep = sbCorridor && (keepEnd(link.from.room) || keepEnd(link.to.room));
   if (enclosed && !tunnel) {
     for (const [end, next] of [[link.from, chain[1]], [link.to, chain[chain.length - 2]]]) {
       const endMats = pickMaterials(end.room, end.room.area);
@@ -10720,6 +10940,9 @@ function buildAlley({ batcher, instances = null, link, worldOf, chunkOf, addColl
       continue;
     }
 
+    // In a storybook town a corridor above ground has an outside to look at
+    // (`sbCorridorSkin`): its plaster box is pulled 0.06 m in behind the skin.
+    const skinned = sbCorridor && !tunnel && !caveRun;
     for (let dir = 0; dir < 4; dir++) {
       if (openDirs.has(dir)) continue;
       const [dx, , dz] = DIR_STEP[dir];
@@ -10727,12 +10950,37 @@ function buildAlley({ batcher, instances = null, link, worldOf, chunkOf, addColl
       const t = 0.5;
       const wx = pos.x + dx * (HALF - t / 2);
       const wz = pos.z + dz * (HALF - t / 2);
-      batcher.add(box(along ? t : CELL, CEIL, along ? CELL : t, 2, 3, 2), mats.wallIn,
-        place(wx, y + CEIL / 2, wz), { chunk, ao: wallAo(y) });
+      const tb = skinned ? t - 0.06 : t;
+      // ...and short of a walled end, which the skin round the corner covers.
+      const [lo, hi] = along ? [0, 2] : [3, 1];
+      const e0 = skinned && !openDirs.has(lo) ? 0.06 : 0;
+      const e1 = skinned && !openDirs.has(hi) ? 0.06 : 0;
+      const len = CELL - e0 - e1; const mid = (e0 - e1) / 2;
+      const bx = pos.x + dx * (HALF - (t - tb) - tb / 2) + (along ? 0 : mid);
+      const bz = pos.z + dz * (HALF - (t - tb) - tb / 2) + (along ? mid : 0);
+      batcher.add(box(along ? tb : len, CEIL, along ? len : tb, 2, 3, 2), mats.wallIn,
+        place(bx, y + CEIL / 2, bz), { chunk, ao: wallAo(y) });
       addCollider(wx - (along ? t : CELL) / 2, wx + (along ? t : CELL) / 2,
         wz - (along ? CELL : t) / 2, wz + (along ? CELL : t) / 2, y, y + CEIL);
     }
-    batcher.add(box(CELL, SLAB, CELL), mats.ceil, place(pos.x, y + CEIL + SLAB / 2, pos.z), { chunk, ao: () => 0.6 });
+    if (skinned) {
+      const roofed = !sbBuiltAbove(cellRef);
+      batcher.indoor = false;
+      sbCorridorSkin({
+        batcher, chunk, pos, y, closed: [0, 1, 2, 3].filter((d) => !openDirs.has(d)), open: [...openDirs].sort(),
+        // An end that opens into a room: its 0.8 m stub between the cell's edge and the room's wall.
+        ext: [0, 1, 2, 3].map((d) => ((i === 1 && dirBetween(c, chain[0]) === d) || (i === chain.length - 2 && dirBetween(c, chain[chain.length - 1]) === d) ? HALF - SHELL : 0)),
+        keep: sbCorridorKeep, roofed, seed: hash3(c.x, c.z, level, 417), CELL, CEIL, SLAB,
+      });
+      batcher.indoor = true;
+    }
+    {
+      // Pulled in on the walled sides too when skinned, behind `sbCorridorSkin`.
+      const pull = (d) => (skinned && !openDirs.has(d) ? 0.06 : 0);
+      const x0 = -HALF + pull(3); const x1 = HALF - pull(1);
+      const z0 = -HALF + pull(0); const z1 = HALF - pull(2);
+      batcher.add(box(x1 - x0, SLAB, z1 - z0), mats.ceil, place(pos.x + (x0 + x1) / 2, y + CEIL + SLAB / 2, pos.z + (z0 + z1) / 2), { chunk, ao: () => 0.6 });
+    }
     // A passage between two caves is a cave too: the same rock lining the
     // rooms get, stretched to the corridor's thirteen metres.
     if (instances && caveRun) {
@@ -13299,7 +13547,7 @@ function buildCrossing({ batcher, instances, model, chunk, room, pos, dir, exitD
   const W2 = openAir && !between ? LODGE_W / 2 : LODGE_PW / 2;
   if (openAir) {
     const material = hoodStyle(room) ? 'sootwall'
-      : (sbRows && room.areaFile === 'midgaard.are' && !underground(pos.y) ? 'sboldstone' : 'stonewall');
+      : (sbRows && sbTown(room) && !underground(pos.y) ? 'sboldstone' : 'stonewall');
     const solid = (a0, a1, o0, o1, y0, y1, ao = wallAo(pos.y)) => {
       const c = at((a0 + a1) / 2, (o0 + o1) / 2);
       const w = a1 - a0; const d = o1 - o0;
@@ -14489,6 +14737,32 @@ function buildShireHouse({ batcher, instances, chunk, room, pos, sides, addColli
       shireBeds({ instances, chunk, pos, dir, spots: hash3(room.vnum, dir, 0, 1111) > 0.5 ? [-2.6, 2.6] : [(hash3(room.vnum, dir, 1, 1111) - 0.5) * 5] });
     }
   }
+  // Roses and ivy up the corners of the walls, by the storybook kit's climber,
+  // clear of the windows (at most 4.3 m out from the middle).
+  if (!sbRows || underground(pos.y)) return;
+  if (!sbWorld) sbWorld = new SbWorld({ seed: 'midgaard', city: true });
+  const world = sbWorld;
+  world.clearRecords();
+  world.geo.lean = true;
+  let grown = 0;
+  for (let dir = 0; dir < 4; dir++) {
+    const [nx, , nz] = DIR_STEP[dir];
+    const rx = nz; const rz = -nx;
+    for (const s of [-1, 1]) {
+      if (hash3(room.vnum, dir * 2 + (s > 0 ? 1 : 0), 0, 1121) > 0.45) continue;
+      const vw = 1.0; const along = s * 5.0;
+      const o = [pos.x + nx * (SHELL + 0.04) + rx * (along - vw / 2), pos.z + nz * (SHELL + 0.04) + rz * (along - vw / 2)];
+      sbClimber(world, {
+        origin: [o[0], pos.y + 0.3, o[1]], right: [rx, 0, rz], normal: [nx, 0, nz],
+        w: vw, h: 2.6, set: hash3(room.vnum, dir, s, 1122) < 0.65 ? 'rose' : 'ivy', density: 1.5, size: 0.8,
+        seed: room.vnum * 7 + dir * 3 + (s > 0 ? 1 : 0),
+        where: (u, v) => 1.15 - v * 0.65 - Math.abs(u - 0.5) * (0.8 + v * 0.7),
+      });
+      grown++;
+    }
+  }
+  if (grown) flushToBatcher(world, batcher, chunk);
+  world.clearRecords();
 }
 
 function shireRoofAndChimney({ batcher, room, pos, chunk, decor, chimney = true }) {
@@ -15903,6 +16177,10 @@ function buildFiller({ batcher, instances, model, faceRot, sbFace = -1, sbGround
           batcher.add(knoll, 'grass', place(x, y, z), { chunk, uvScale: TURF_UV });
           knoll.dispose();
           addCollider(x - HALF, x + HALF, z - HALF, z + HALF, y, y + kh);
+          break;
+        }
+        if (sbRows && !underground(y)) {
+          buildSbShireCottage({ batcher, chunk, x, y, z, faceRot, seed, addCollider, lights, decor });
           break;
         }
         const [ch, cRoof] = fitUnder(y, 3.0 + hash3(x, z, 0, 29) * 0.9, 2.6 + hash3(x, z, 0, 23) * 1.4);

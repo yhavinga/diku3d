@@ -930,9 +930,20 @@ choose.
   kept for a client that stops reading, as `heldInput` does what it sends.
   ssh2's `ok()` returns undefined once a session has its channel: a second
   shell or exec request is ignored, where it threw in the handler.
-- **Midgaard storybook kit (`src/sb/`, `src/sbglass.js`, `src/sbmidgaard.js`)**:
-  strictly gated to Midgaard (`sbRows && !underground(...) && footedHere(...)` /
-  `room.areaFile === 'midgaard.are'`, bypassed cleanly with `?sb=off`). Every
+- **Storybook kit (`src/sb/`, `src/sbglass.js`, `src/sbmidgaard.js`)**:
+  gated to the storybook towns -- `SB_TOWNS` in build.js, Midgaard and New
+  Ofcol (`ofcol.are` + `ofcol2.are`) -- through `sbTown(room)` and
+  `footedHere(cell)`; never test an area file by name for a storybook branch.
+  The Shire gets cottages, not town houses (`sbShireHere`,
+  `buildSbCottageRow`, `buildSbShireCottage`, roses in `buildShireHouse`).
+  All of it is bypassed cleanly with `?sb=off`. Room roles come from
+  `sbRoomRole` names: `isKeep` (Ofcol's Golden Citadel: gold ashlar,
+  battlements, bartizans, stone interiors and flagged floors) and `isFarm`
+  (rubble, boarded loft, thatch) change the whole `sbIndoorExterior`. An
+  enclosed corridor in a storybook town gets an outside (`sbCorridorSkin`):
+  its plaster wall boxes and ceiling slab are pulled 0.06 m in on walled
+  sides so the skin at `HALF - 0.02` never shares a plane with them, and its
+  0.8 m stubs into rooms are covered 0.03 m proud. Every
   `sb*` builder preserves `build.js`'s exact footprints, doorway openings
   (`DOOR_W=3.2, DOOR_H=3.1`), colliders, and `buildShopSign` clearances; surface
   foundations stay above `y = -1.6` so nothing pokes through sewer ceilings
