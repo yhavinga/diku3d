@@ -40,7 +40,7 @@ import {
   sbCornerHouse, sbIndoorExterior, sbIndoorInterior, sbWindowPlan, sbTempleCrown, sbAltarRoof,
   sbTownWall, sbWallTower, sbGatehouse, sbMarketClockTower,
   sbStreetLamp, sbWashingAcross, sbSquareExtras, sbDressInterior, sbAlleyExtras,
-  sbCorridorSkin, sbRoomRole,
+  sbCorridorSkin, sbRoomRole, sbUnderArch, sbMillRace, MILL_RACE, MILL_WHEEL,
 } from './sbmidgaard.js';
 /** Panelling in a storybook room stops under the window sills (sbmidgaard.js sbWindowPlan: 0.85 m). */
 const SB_WAINSCOT_H = 0.8;
@@ -3121,6 +3121,9 @@ function buildCrossings({ plan, batcher, instances, chunkOf, addCollider, addPla
       slab(r, base - SEAM, base + PARAPET_H - drop, stone, false);
       addCollider(r.x0, r.x1, r.z0, r.z1, base, base + CROSS_HOLD);
     };
+    // A tread is drawn a little short of the stair's side walls: its end lay
+    // in the plane of the wall's outer face and flickered through it.
+    const TREAD_IN = 0.012;
     // A tread: in the desert rock under a skin of sand, or the sandstone's
     // beds across every step read as boards.
     const layTread = (r, y) => {
@@ -3244,6 +3247,22 @@ function buildCrossings({ plan, batcher, instances, chunkOf, addCollider, addPla
           from = Math.max(from, o1);
         }
       }
+      // In a storybook town the way under goes through an arch in the deck's
+      // face, not under a flat lintel (sbmidgaard.js `sbUnderArch`).
+      if (sbCross && lowMid) {
+        for (const s of c.streets) {
+          if (s.hm !== 0) continue;
+          for (const d of [s.a, s.b]) {
+            if (edgeOf(s, d) !== 0) continue;
+            const [a0, a1] = span(s, d);
+            const at = atOf(d);
+            sbUnderArch({
+              batcher, chunk, origin: at((a0 + a1) / 2, half, y0), normal: [DIR_STEP[d][0], 0, DIR_STEP[d][2]],
+              w: (a1 - a0) / 2, y: y0, spring: y0 + 2.4, soffit: y0 + CROSS_H - CROSS_T,
+            });
+          }
+        }
+      }
     }
     for (const s of c.streets) {
       if (s.hm === null) {
@@ -3255,7 +3274,7 @@ function buildCrossings({ plan, batcher, instances, chunkOf, addCollider, addPla
         for (let k = 1; k <= CROSS_RISERS; k++) {
           const r = rect(upSide, -half, half, HALF - k * tread, HALF - (k - 1) * tread);
           const top = y0 + CROSS_H - rise * (k - 1);
-          layTread(r, top);
+          layTread(rect(upSide, -half + TREAD_IN, half - TREAD_IN, HALF - k * tread, HALF - (k - 1) * tread), top);
           addPlatform(r.x0, r.x1, r.z0, r.z1, top);
         }
         for (const [a0, a1] of [[-half, -half + PARAPET_T], [half - PARAPET_T, half]]) {
@@ -3289,7 +3308,7 @@ function buildCrossings({ plan, batcher, instances, chunkOf, addCollider, addPla
           const b0 = HALF - k * tread; const b1 = HALF - (k - 1) * tread;
           const top = fromEdgeUp ? y0 + rise * k : y0 + CROSS_H - rise * (k - 1);
           const r = rect(d, a0, a1, b0, b1);
-          layTread(r, top);
+          layTread(rect(d, a0 + TREAD_IN, a1 - TREAD_IN, b0, b1), top);
           addPlatform(r.x0, r.x1, r.z0, r.z1, top);
           for (const [r0, r1] of sides) {
             const w = rect(d, r0, r1, b0, b1);
@@ -4236,6 +4255,15 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
     const v = layout.at(level, x, z);
     const room = v !== undefined ? world.rooms.get(v) : layout.passageAt(level, x, z)?.from.room;
     return !!room && isShire(room);
+  };
+  sbBelow = ({ level, x, z }) => {
+    if (level <= 0) return 'other';
+    for (let k = level - 1; k >= 0; k--) {
+      if (layout.at(k, x, z) !== undefined) return 'other';
+      const p = layout.passageAt(k, x, z);
+      if (p) return k === level - 1 && !isOpenAir(p.from.room) && !isOpenAir(p.to.room) ? 'corridor' : 'other';
+    }
+    return 'empty';
   };
   sbBuiltAbove = ({ level, x, z }) => layout.at(level + 1, x, z) !== undefined || !!layout.passageAt(level + 1, x, z);
   // The streets between rooms of different height, which are ramps (surface.js).
@@ -5267,7 +5295,7 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
             batcher, instances, chunk, room, pos, sides, addCollider, decor, lights,
             roof: shireOut === 'house', ground: cell.level === 0,
           });
-          buildShireMill({ instances, batcher, chunk, room, cell, pos, sides, layout, reserved, cellKey, groundAt, addCollider });
+          buildShireMill({ instances, batcher, chunk, room, cell, pos, sides, layout, reserved, cellKey, groundAt, addCollider, decor });
         } else {
           buildSmialHill({
             batcher, instances, chunk, room, pos, faces: hillFaces, addCollider, decor, lights,
@@ -7182,6 +7210,9 @@ let footedHere = () => false;
 let sbBuiltAbove = () => false;
 // Whether a cell ({ level, x, z }) is a room or a street of the Shire's: set by `raise`.
 let sbShireHere = () => false;
+// What stands under a cell ({ level, x, z }): 'corridor' (an enclosed one),
+// 'empty' (nothing down to the ground) or 'other'. Set by `raise`.
+let sbBelow = () => 'other';
 /** Foot of a house front: plinth, door step and gutter stone, in metres. */
 const PLINTH_H = 0.16;
 const STEP_H = 0.08;
@@ -10965,8 +10996,20 @@ function buildAlley({ batcher, instances = null, link, worldOf, chunkOf, addColl
     }
     if (skinned) {
       const roofed = !sbBuiltAbove(cellRef);
+      // Up in the air the skin goes on down: to the top of the corridor
+      // under it, or to the ground, where it stands as a wall to walk into.
+      const under = sbBelow(cellRef);
+      const drop = under === 'corridor' ? LEVEL_H - CEIL - SLAB : under === 'empty' ? level * LEVEL_H : 0;
+      if (under === 'empty') {
+        for (let d = 0; d < 4; d++) {
+          if (openDirs.has(d)) continue;
+          const r = sewerRect(pos, d, HALF - 0.5, HALF, -HALF, HALF);
+          addCollider(r.x0, r.x1, r.z0, r.z1, y - drop, y);
+        }
+      }
       batcher.indoor = false;
       sbCorridorSkin({
+        drop,
         batcher, chunk, pos, y, closed: [0, 1, 2, 3].filter((d) => !openDirs.has(d)), open: [...openDirs].sort(),
         // An end that opens into a room: its 0.8 m stub between the cell's edge and the room's wall.
         ext: [0, 1, 2, 3].map((d) => ((i === 1 && dirBetween(c, chain[0]) === d) || (i === chain.length - 2 && dirBetween(c, chain[chain.length - 1]) === d) ? HALF - SHELL : 0)),
@@ -14853,8 +14896,10 @@ function shireGarden({ instances, batcher, chunk, link, house, dir, layout, addC
  */
 const MILL = /\bwatermill\b/i;
 const MILL_NOT = /\b(entrance|rear)\b/i;
-function buildShireMill({ instances, batcher, chunk, room, cell, pos, sides, layout, reserved, cellKey, groundAt, addCollider }) {
-  if (!instances || !MILL.test(room.name) || MILL_NOT.test(room.name) || !instances.library.get('shire_waterwheel')) return;
+function buildShireMill({ instances, batcher, chunk, room, cell, pos, sides, layout, reserved, cellKey, groundAt, addCollider, decor = null }) {
+  if (!MILL.test(room.name) || MILL_NOT.test(room.name)) return;
+  const sbMill = sbRows && !underground(pos.y) && !!decor;
+  if (!sbMill && (!instances || !instances.library.get('shire_waterwheel'))) return;
   const said = /\briver to the (north|south|east|west)\b/i.exec(room.description.replace(/\s+/g, ' '));
   const free = (d) => {
     if (sides[d]) return false;
@@ -14868,6 +14913,36 @@ function buildShireMill({ instances, batcher, chunk, room, cell, pos, sides, lay
   const key = cellKey(cell.level, cell.x + dx, cell.z + dz);
   reserved.add(key);
   groundAt.set(key, 'grass');
+  if (sbMill) {
+    // A leat along the wall with a wheel that turns in it (storybook mill.js):
+    // the grass of the next cell laid round the leat's hole, the stonework
+    // (sbmidgaard.js `sbMillRace`), its water, and the wheel (actors.js).
+    const { z0, z1, len } = MILL_RACE;
+    const hl = len / 2 + 0.3; const b0 = SHELL + z0 - 0.3; const b1 = SHELL + z1 + 0.3;
+    const grass = (a0, a1, c0, c1) => {
+      if (a1 - a0 < 0.01 || c1 - c0 < 0.01) return;
+      const r = sewerRect(pos, dir, a0, a1, c0, c1);
+      batcher.add(plane(r.x1 - r.x0, r.z1 - r.z0, 2), 'grass', place((r.x0 + r.x1) / 2, pos.y, (r.z0 + r.z1) / 2), { chunk });
+    };
+    grass(HALF, b0, -HALF, HALF);
+    grass(b1, HALF + CELL, -HALF, HALF);
+    grass(b0, b1, -HALF, -hl);
+    grass(b0, b1, hl, HALF);
+    const origin = sewerAt(pos, dir, SHELL, 0);
+    const { hubY, waterY } = sbMillRace({ batcher, chunk, origin: [origin.x, pos.y, origin.z], normal: [dx, 0, dz], y: pos.y });
+    const wc = sewerRect(pos, dir, SHELL + z0, SHELL + z1, -len / 2, len / 2);
+    decor.push({ kind: 'water', x: (wc.x0 + wc.x1) / 2, y: waterY, z: (wc.z0 + wc.z1) / 2, w: wc.x1 - wc.x0, d: wc.z1 - wc.z0, chop: 0.6 });
+    const hub = sewerAt(pos, dir, SHELL + MILL_WHEEL.out, 0);
+    // The axle from the bearing on the wall to the pier across the leat.
+    const a0 = -MILL_WHEEL.out; const a1 = z1 + 0.45 - MILL_WHEEL.out;
+    decor.push({ kind: 'millwheel', x: hub.x, y: hubY, z: hub.z, ax: dx, az: dz, r: MILL_WHEEL.r, wide: MILL_WHEEL.wide, axle: a1 - a0, axleMid: (a0 + a1) / 2, flow: 1 });
+    // Nobody walks into the leat: a fence of air over it, held as high as any fence, and the wheel and pier as before.
+    const fence = sewerRect(pos, dir, b0, b1, -hl, hl);
+    addCollider(fence.x0, fence.x1, fence.z0, fence.z1, pos.y - 1.2, pos.y + FENCE_HOLD);
+    const r = sewerRect(pos, dir, SHELL, b1 + 0.4, -MILL_WHEEL.r - 0.3, MILL_WHEEL.r + 0.3);
+    addCollider(r.x0, r.x1, r.z0, r.z1, pos.y, pos.y + 5.0);
+    return;
+  }
   batcher.add(plane(CELL, CELL, 3), 'grass', place((cell.x + dx) * CELL, pos.y, (cell.z + dz) * CELL), { chunk });
   const at = sewerAt(pos, dir, SHELL, 0);
   instances.add('shire_waterwheel', { x: at.x, y: pos.y, z: at.z, rotY: FACE_ROT[dir] }, chunk);

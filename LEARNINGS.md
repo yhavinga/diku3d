@@ -6,6 +6,26 @@ are promoted from, with the measurements that settled each one. Add to the
 top, date the section, keep the numbers: a finding without its measurement
 is an opinion.
 
+## 2026-12-18 — Underpass arches and flicker, the Shire's mill, the citadel's stacked corridors
+
+- **The ~5,000 px flicker under Ofcol's Village street was a stair tread, not
+  the corner houses.** Rays cast along the underpass found two faces at the
+  same z: an extruded stair side wall (from `HALF` up to `half`, 4.5 m high)
+  and a 0.457 m stair tread whose end lay in that wall's outer plane. Drawing
+  treads 1.2 cm short of the walls (`TREAD_IN`, platforms unchanged) removes
+  it in every crossing, `?sb=off` too.
+- **The batched materials colour by vertex.** A mesh made in actors.js with
+  `materials.wood` (a `MeshStandardMaterial` with `vertexColors: true` and the
+  `DIKU_DETAIL` patch) rendered pitch black until it was given a `color`
+  attribute; the mill wheel carries one of silvered oak.
+- **The Golden Citadel's "floating" corridor was a stack.** Every level-1 and
+  level-2 corridor between its upper chambers stands over a corridor one level
+  down; between the lower one's slab (5.65 m) and the upper one's floor (7.6 m)
+  was 1.95 m of open air, which from the court read as a dark slot through
+  the keep. Carrying the upper skin down that far (`sbBelow` = 'corridor')
+  closes it; 'empty' (nothing down to the ground) carries it to the ground
+  with colliders.
+
 ## 2026-12-12 — Storybook beyond Midgaard: New Ofcol and the Shire
 
 - **The storybook kit was Midgaard-only by fifteen `'midgaard.are'` tests.**

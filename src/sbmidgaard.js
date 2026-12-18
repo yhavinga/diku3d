@@ -567,7 +567,7 @@ function keepBattlements(world, { x0, x1, z0, z1, y, tall = false, seed = 0 }) {
   const cx = (x0 + x1) / 2; const cz = (z0 + z1) / 2;
   const PH = 1.05; const T = 0.42;
   // Flat leaded roof just below the parapet's foot.
-  geo.box(cx, y + 0.04, cz, w - 0.1, 0.08, d - 0.1, { mat: 'slate', color: 0x8a8f96, skip: ['-y'] });
+  geo.box(cx, y + 0.04, cz, w - 0.1, 0.08, d - 0.1, { mat: 'slate', color: 0xc4c7c9, skip: ['-y'] });
   // Corbel table: a proud moulded course on little corbels, all round.
   const faces = [
     // right = [nz, -nx] so that det(right, Y, normal) = +1 (see `edgeFrame`).
@@ -2136,7 +2136,7 @@ export function sbAlleyExtras({ room, cell, pos, sides, batcher, chunk, collider
  * a straight run and hipped where the corridor turns. `open` are its ways
  * through; `roofed` is false where a room or corridor stands on top.
  */
-export function sbCorridorSkin({ batcher, chunk, pos, y, closed, open, ext = [0, 0, 0, 0], keep, roofed, seed, CELL, CEIL, SLAB }) {
+export function sbCorridorSkin({ batcher, chunk, pos, y, closed, open, ext = [0, 0, 0, 0], keep, roofed, seed, CELL, CEIL, SLAB, drop = 0 }) {
   const world = sbAt(y);
   world.geo.lean = true;
   const { geo } = world;
@@ -2167,7 +2167,7 @@ export function sbCorridorSkin({ batcher, chunk, pos, y, closed, open, ext = [0,
   };
   for (const d of closed) {
     for (const sf of stubs(d)) {
-      wallRect(world, sf, 0, 0, sf.w, H, keep ? { mat: 'ashlar', tint: GOLD_STONE, ground: true } : { mat: 'stucco', tint: infill, ground: true });
+      wallRect(world, { ...sf, origin: [sf.origin[0], y - drop, sf.origin[2]] }, 0, 0, sf.w, H + drop, keep ? { mat: 'ashlar', tint: GOLD_STONE, ground: true } : { mat: 'stucco', tint: infill, ground: true });
       if (keep && roofed) {
         geo.push(frameMatrix([sf.origin[0], y + H, sf.origin[2]], sf.right, Y, sf.normal));
         geo.box(sf.w / 2, -0.1, 0.06, sf.w, 0.2, 0.22, { mat: 'freestone', color: GOLD_DARK });
@@ -2183,6 +2183,16 @@ export function sbCorridorSkin({ batcher, chunk, pos, y, closed, open, ext = [0,
       origin: [pos.x + nx * D - rx * D, y, pos.z + nz * D - rz * D],
       right: [rx, 0, rz], normal: [nx, 0, nz], w: D * 2,
     };
+    if (drop > 0) {
+      // Down from the corridor's floor to what stands under it.
+      wallRect(world, { ...f, origin: [f.origin[0], y - drop, f.origin[2]] }, 0, 0, f.w, drop + 0.02,
+        keep ? { mat: 'ashlar', tint: GOLD_STONE, ground: true } : { mat: 'stucco', tint: infill, ground: true });
+      if (keep) {
+        geo.push(frameMatrix([f.origin[0], y, f.origin[2]], f.right, Y, f.normal));
+        geo.box(f.w / 2, 0, 0.04, f.w, 0.18, 0.08, { mat: 'freestone', color: GOLD_DARK });
+        geo.pop();
+      }
+    }
     if (keep) {
       wallRect(world, f, 0, 0, f.w, H, { mat: 'ashlar', tint: GOLD_STONE, ground: true });
       geo.push(frameMatrix(f.origin, f.right, Y, f.normal));
@@ -2225,7 +2235,7 @@ export function sbCorridorSkin({ batcher, chunk, pos, y, closed, open, ext = [0,
       }
       geo.pop();
     }
-    geo.box(pos.x, y + H + 0.04, pos.z, CELL - 0.1, 0.08, CELL - 0.1, { mat: 'slate', color: 0x8a8f96, skip: ['-y'] });
+    geo.box(pos.x, y + H + 0.04, pos.z, CELL - 0.1, 0.08, CELL - 0.1, { mat: 'slate', color: 0xc4c7c9, skip: ['-y'] });
   } else {
     const [roofMat, roofTint] = ROOFS[Math.floor(R(9) * ROOFS.length)];
     const straight = open.length === 2 && (open[0] + 2) % 4 === open[1];
@@ -2261,3 +2271,110 @@ const CORRIDOR_CELLS = [
   ['B<', 'C', 'S', 'X', 'X', 'S', 'C', 'B>'],
   ['K<', 'S', 'S', 'X', 'X', 'S', 'S', 'K>'],
 ];
+
+
+// =========================================================================
+// 9. ARCHES UNDER THE STREETS CARRIED OVER OTHERS (build.js buildCrossings)
+// =========================================================================
+
+/**
+ * A segmental stone arch on the face of a crossing's deck where a street
+ * passes under it: the opening `w` either side of the middle, between the
+ * stair walls, springing at `spring` above the street (`y`) and rising to the
+ * deck's soffit (`soffit`). Voussoirs, a keystone, springer blocks, the
+ * spandrels filled flush to the soffit 0.08 m proud of the deck's face, and
+ * the arch's underside carried 0.4 m back under the deck. All of it above
+ * `spring`, which build.js keeps over head height; no collider.
+ * `origin` is the middle of the opening at street level on the deck's face,
+ * `normal` out of it.
+ */
+export function sbUnderArch({ batcher, chunk, origin, normal, w, y, spring, soffit }) {
+  const world = sbAt(y);
+  world.geo.lean = true;
+  const { geo } = world;
+  const [nx, , nz] = normal;
+  geo.push(frameMatrix(origin, [nz, 0, -nx], Y, normal));
+  const crown = soffit - origin[1] - 0.04;
+  const sp = spring - origin[1];
+  const rise = Math.max(0.3, crown - sp);
+  const R = (w * w + rise * rise) / (2 * rise);
+  const yc = crown - R;
+  const th = Math.asin(Math.min(1, w / R));
+  const N = 10;
+  const pts = [];
+  for (let i = 0; i <= N; i++) {
+    const a = Math.PI / 2 + th - (2 * th * i) / N;
+    pts.push([Math.cos(a) * R, yc + Math.sin(a) * R]);
+  }
+  const zf = 0.08; const zb = -0.4;
+  const so = { mat: 'oldstone', color: STONE };
+  const sd = { mat: 'oldstone', color: STONE_DARK };
+  const top = soffit - origin[1];
+  for (let i = 0; i < N; i++) {
+    const [u0, y0] = pts[i]; const [u1, y1] = pts[i + 1];
+    // Spandrel, flush with the soffit.
+    geo.quad([u0, y0, zf], [u1, y1, zf], [u1, top, zf], [u0, top, zf], { ...so, ao: 0.9 });
+    // The underside of the arch, back under the deck.
+    geo.quad([u0, y0, zf], [u0, y0, zb], [u1, y1, zb], [u1, y1, zf], { ...sd, ao: 0.55 });
+  }
+  archRing(geo, 0, yc, R - 0.01, zf + 0.05, { width: 0.42, depth: 0.12, segs: N, color: STONE_DARK, from: Math.PI / 2 - th, to: Math.PI / 2 + th });
+  // Keystone, and springer blocks where the arch meets the stair walls.
+  geo.box(0, crown - 0.12, zf + 0.09, 0.42, 0.5, 0.16, { ...sd, chamfer: 0.02 });
+  for (const s of [-1, 1]) geo.box(s * (w - 0.22), sp - 0.12, zf - 0.02, 0.56, 0.26, 0.24, { ...sd, chamfer: 0.02 });
+  geo.pop();
+  flushToBatcher(world, batcher, chunk);
+  world.clearRecords();
+}
+
+
+// =========================================================================
+// 10. THE SHIRE'S WATERMILL: LEAT, BEARINGS AND SLUICE (after storybook mill.js)
+// =========================================================================
+
+/** The leat beside a watermill's wall, in metres out from the wall face: its two edges, and how deep. */
+export const MILL_RACE = { z0: 0.95, z1: 2.75, len: 12.0, depth: 1.1, water: 0.45 };
+/** The wheel (storybook mill.js): radius, breadth, and its hub out from the wall. */
+export const MILL_WHEEL = { r: 2.2, wide: 1.0, out: 1.85 };
+
+/**
+ * The stonework round an undershot wheel on a mill's wall (storybook mill.js
+ * `mill`): a stone-lined leat along the wall `MILL_RACE.len` long, its coping
+ * a hand above the grass, a timber bearing block on the wall, a stone pier
+ * across the leat for the axle's far end, and a sluice gate upstream in its
+ * frame. `origin` is the foot of the wall face at the middle of the leat,
+ * `normal` out of the wall. The wheel itself turns (actors.js `millwheel`).
+ */
+export function sbMillRace({ batcher, chunk, origin, normal, y }) {
+  const world = sbAt(y);
+  world.geo.lean = true;
+  const { geo } = world;
+  const [nx, , nz] = normal;
+  geo.push(frameMatrix(origin, [nz, 0, -nx], Y, normal));
+  const { z0, z1, len, depth, water } = MILL_RACE;
+  const so = { mat: 'oldstone', color: STONE };
+  const sd = { mat: 'oldstone', color: STONE_DARK };
+  const hl = len / 2; const T = 0.3; const zc = (z0 + z1) / 2; const wd = z1 - z0;
+  // Bed, then the four walls, their tops a little proud of the grass.
+  geo.box(0, -depth - 0.1, zc, len + 2 * T, 0.2, wd + 2 * T, { ...sd, skip: ['-y'] });
+  for (const zz of [z0 - T / 2, z1 + T / 2]) geo.box(0, (-depth + 0.12) / 2, zz, len + 2 * T, depth + 0.12, T, so);
+  for (const xx of [-hl - T / 2, hl + T / 2]) geo.box(xx, (-depth + 0.12) / 2, zc, T, depth + 0.12, wd, so);
+  // Coping along the long sides.
+  for (const zz of [z0 - T / 2, z1 + T / 2]) geo.box(0, 0.15, zz, len + 2 * T + 0.1, 0.06, T + 0.1, { mat: 'flagstone', color: 0xd9cfbf, chamfer: 0.02 });
+  // Bearing block on the wall and the pier across the leat for the axle.
+  const hubY = -water + MILL_WHEEL.r - 0.36;
+  geo.box(0, hubY - 0.02, 0.17, 0.6, 0.5, 0.34, { mat: 'timber', color: TINT.timberDark });
+  const pz = z1 + 0.45;
+  geo.box(0, (hubY - 0.2 - depth) / 2, pz, 1.0, hubY - 0.2 + depth, 0.62, { mat: 'fieldstone', color: 0xf0e8dc, ao: 0.75 });
+  geo.box(0, hubY - 0.1, pz, 0.7, 0.26, 0.5, { mat: 'timber', color: TINT.timberDark });
+  // The sluice upstream of the wheel: two posts, a beam, the gate board and its rod.
+  const sx = -(MILL_WHEEL.r + 0.9);
+  const post = { ...SWEPT, mat: 'timber', color: TINT.timberDark, up: Z, segs: 1 };
+  for (const zz of [z0 - 0.05, z1 + 0.05]) geo.beam([sx, -depth, zz], [sx, 1.9, zz], 0.18, 0.18, post);
+  geo.beam([sx, 1.85, z0 - 0.2], [sx, 1.85, z1 + 0.2], 0.16, 0.18, { ...post, up: Y });
+  geo.box(sx, -water + 0.15, zc, 0.05, 0.8, wd - 0.04, { mat: 'planks', color: 0x86725e });
+  geo.tube([[sx, -water + 0.5, zc], [sx, 1.85, zc]], 0.025, { ...SWEPT, mat: 'iron', color: TINT.iron, sides: 6 });
+  geo.pop();
+  flushToBatcher(world, batcher, chunk);
+  world.clearRecords();
+  return { hubY: y + hubY, waterY: y - water };
+}

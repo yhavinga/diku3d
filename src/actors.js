@@ -4056,6 +4056,7 @@ function* peopleOf(world, layout, built, options = {}) {
   const smokes = [];
   const mists = [];
   const waters = [];
+  const millwheels = [];
   const clutter = [];
   const banners = [];
   const tables = [];
@@ -4259,6 +4260,7 @@ function* peopleOf(world, layout, built, options = {}) {
       case 'smoke': smokes.push(item); break;
       case 'chainMist': mists.push(item); break;
       case 'water': waters.push(item); break;
+      case 'millwheel': millwheels.push(item); break;
       case 'clutter': clutter.push(item); break;
       case 'banner': banners.push(item); break;
       case 'table': tables.push(item); break;
@@ -5161,6 +5163,54 @@ function* peopleOf(world, layout, built, options = {}) {
     waterMaterials.push(material);
   }
 
+  // --- mill wheels --------------------------------------------------------
+
+  // An undershot wheel (build.js `buildShireMill`, after storybook mill.js):
+  // two rims on eight spokes each, sixteen floats between them, a hub and the
+  // axle on to its bearings; the floats at the bottom dip in the leat and go
+  // with the water. Its axle is along `ax`, `az` (out of the mill's wall).
+  const wheels = [];
+  const wheelWood = options.materials?.wood || null;
+  for (const w of millwheels) {
+    if (!wheelWood) break;
+    const R = w.r; const wide = w.wide;
+    const parts = [];
+    const put = (geo, x, y, z, rx = 0) => { geo.rotateX(rx); geo.translate(x, y, z); parts.push(geo); };
+    for (const sx of [-1, 1]) {
+      const rim = new THREE.TorusGeometry(R - 0.15, 0.1, 5, 32).rotateY(Math.PI / 2);
+      rim.translate(sx * (wide / 2 - 0.05), 0, 0);
+      parts.push(rim);
+      for (let k = 0; k < 8; k++) {
+        const a = (k / 8) * Math.PI * 2 + 0.2;
+        const g = new THREE.BoxGeometry(0.09, R - 0.4, 0.13).translate(0, (R - 0.4) / 2 + 0.2, 0);
+        put(g, sx * (wide / 2 - 0.05), 0, 0, a);
+      }
+    }
+    for (let k = 0; k < 16; k++) {
+      const g = new THREE.BoxGeometry(wide - 0.02, 0.62, 0.05).translate(0, R - 0.1, 0);
+      put(g, 0, 0, 0, (k / 16) * Math.PI * 2);
+    }
+    parts.push(new THREE.CylinderGeometry(0.27, 0.27, wide + 0.12, 12).rotateZ(Math.PI / 2));
+    const axle = new THREE.CylinderGeometry(0.13, 0.13, w.axle, 10).rotateZ(Math.PI / 2);
+    axle.translate(w.axleMid, 0, 0);
+    parts.push(axle);
+    const merged = mergeGeometries(parts.map((g) => g.index ? g.toNonIndexed() : g));
+    for (const g of parts) g.dispose();
+    // The batched materials colour by vertex: silvered oak, paler than the wall behind it.
+    const tone = new Float32Array(merged.attributes.position.count * 3);
+    for (let i = 0; i < tone.length; i += 3) { tone[i] = 1.25; tone[i + 1] = 1.17; tone[i + 2] = 1.04; }
+    merged.setAttribute('color', new THREE.BufferAttribute(tone, 3));
+    const spin = new THREE.Mesh(merged, wheelWood);
+    spin.castShadow = true;
+    const holder = new THREE.Group();
+    holder.name = 'millwheel';
+    holder.position.set(w.x, w.y, w.z);
+    holder.rotation.y = Math.atan2(-w.az, w.ax);
+    holder.add(spin);
+    group.add(holder);
+    wheels.push({ spin, flow: w.flow ?? 1 });
+  }
+
   // --- chimney smoke ------------------------------------------------------
 
   let smokeSystem = null;
@@ -6047,6 +6097,7 @@ function* peopleOf(world, layout, built, options = {}) {
     if (furnished.length) cullFurniture(camera);
     for (const material of waterMaterials) material.uniforms.time.value = time;
     for (const fountain of fountains) fountain.update(time);
+    for (const wheel of wheels) wheel.spin.rotation.x = -wheel.flow * time * 0.45;
 
     // Where everyone walks, and what their bodies do: motion.js. Beyond 46 m
     // a person is a few pixels tall and not worth a skinning pass, so there

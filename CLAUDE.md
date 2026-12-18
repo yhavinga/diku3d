@@ -943,7 +943,15 @@ choose.
   enclosed corridor in a storybook town gets an outside (`sbCorridorSkin`):
   its plaster wall boxes and ceiling slab are pulled 0.06 m in on walled
   sides so the skin at `HALF - 0.02` never shares a plane with them, and its
-  0.8 m stubs into rooms are covered 0.03 m proud. Every
+  0.8 m stubs into rooms are covered 0.03 m proud; a corridor stacked on
+  another (the citadel's) carries its skin down to the lower one's top
+  (`sbBelow`), so no slot of sky shows between them. A street carried over
+  another gets a segmental arch on the deck's face (`sbUnderArch`, springing
+  at 2.4 m, no collider), and a stair's treads stop 1.2 cm short of its side
+  walls (`TREAD_IN`): flush, their ends flickered through the walls' faces.
+  The Shire's watermill is a stone leat with a turning wheel (`sbMillRace`
+  plus actors.js `millwheel`, the one decor that animates a mesh: give a
+  mesh on a batched material a `color` attribute or it renders black). Every
   `sb*` builder preserves `build.js`'s exact footprints, doorway openings
   (`DOOR_W=3.2, DOOR_H=3.1`), colliders, and `buildShopSign` clearances; surface
   foundations stay above `y = -1.6` so nothing pokes through sewer ceilings
