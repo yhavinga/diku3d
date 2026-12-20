@@ -6,6 +6,22 @@ are promoted from, with the measurements that settled each one. Add to the
 top, date the section, keep the numbers: a finding without its measurement
 is an opinion.
 
+## 2026-12-20 — The Mud School's Arena as one hall; the title's new-game choice
+
+- **"Ceilings can barely be seen in this huge Arena" was 25 small stone
+  boxes.** Making it one hall without moving a cell: the layout keeps walling
+  the rooms (zones.js `wallsOf` feeds its corridor routing, so changing
+  `isOpenAir` would re-lay the zone), build.js drops their walls, kit corner
+  piers, roofs and ceilings, and the server stops holding steps to their
+  walls (`walled` skips `isHallRoom`). Walkable over the school zone:
+  421,722 steps, none refused. Missed on the first try, each found by
+  screenshot: 100 free-standing kit corner piers (kit must be null in the
+  hall), rooftile roofs under the hall's ceiling (`buildRoof` for kit-less
+  rooms), and 25 iron ladders to round mouths floating where the walls were
+  (the `up` fixture assumes a wall: ropes from ceiling hatches instead).
+- **Indoor floors stop at `ROOM / 2`.** With the walls gone the 1.5 m strip to
+  the cell edge was bare ground 0.47 m lower; hall rooms floor to `HALF`.
+
 ## 2026-12-18 — Underpass arches and flicker, the Shire's mill, the citadel's stacked corridors
 
 - **The ~5,000 px flicker under Ofcol's Village street was a stair tread, not

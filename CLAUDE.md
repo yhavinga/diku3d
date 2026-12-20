@@ -930,6 +930,18 @@ choose.
   kept for a client that stops reading, as `heldInput` does what it sends.
   ssh2's `ok()` returns undefined once a session has its channel: a second
   shell or exec request is ignored, where it threw in the handler.
+- **The Mud School's Arena is one hall** (shells.js `isHallRoom`, build.js
+  `hallOf`/`buildHall`): its 25 rooms lose their walls, kit, roofs, ceilings,
+  windows and props, their floors (sand) run to the cell edge, the corridors
+  between them are floor only, and `buildHall` lays the rest -- sand, columns
+  with torches, the outer wall with banners and practice dummies, a beamed
+  ceiling at `HALL_H` 6.8 m (under #3760, one level up). The layout still
+  walls them, so no cell moves; the server must not (`walled` in
+  server/world.mjs skips `isHallRoom`), or every step across the hall is
+  refused. The rooms' `up` exits are knotted ropes to ceiling hatches.
+  The title offers a saved game first, then a new one in the school
+  (`#enter`) or at the Temple of Midgaard (`#enter-town`, which title.js
+  holds like the others).
 - **Storybook kit (`src/sb/`, `src/sbglass.js`, `src/sbmidgaard.js`)**:
   gated to the storybook towns -- `SB_TOWNS` in build.js, Midgaard and New
   Ofcol (`ofcol.are` + `ofcol2.are`) -- through `sbTown(room)` and

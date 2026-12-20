@@ -597,6 +597,14 @@ const NAMED_BUILDING = /^(?:the |an? )?(?:\w+ ){0,2}(?:guard ?house|shack|barrac
  */
 const NAMED_ROOM = /\broom\b/i;
 const roofedByName = (room) => room.sector === SECTOR.CITY && (NAMED_BUILDING.test(room.name) || NAMED_ROOM.test(room.name));
+/**
+ * One of the Mud School's Arena rooms: "Ceilings can barely be seen in this
+ * huge Arena". build.js builds the 25 of them as one hall -- no walls between
+ * them, a sand floor, columns and a timbered ceiling over the lot -- and the
+ * server holds a step to no wall of theirs (server/world.mjs `walled`). The
+ * layout is untouched: they are walled for it as before, so no cell moves.
+ */
+export const isHallRoom = (room) => room.areaFile === 'school.are' && /\barena\b/i.test(room.name);
 export const isOpenAir = (room) => (isOutdoor(room) && !roofedByName(room)) || isCanopy(room)
   || (!!eastStyle(room) && eastStyle(room) !== 'cave') || hoodStyle(room) === 'court';
 /**

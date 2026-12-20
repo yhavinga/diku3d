@@ -32,7 +32,7 @@ import { join } from 'path';
 import { parseArea, buildWorld, SECTOR, ROOM_INDOORS, EX_CLOSED } from '../src/are.js';
 import { planZones, layoutZone, HOME_AREAS } from '../src/zones.js';
 import { createNav } from '../src/nav.js';
-import { readShell, shellAttrs, openAirIn, wayLid, isDrop, shaftsOf, shaftAt, sunkRivers, RIVER_DROP, greatCavern } from '../src/shells.js';
+import { readShell, shellAttrs, openAirIn, wayLid, isDrop, shaftsOf, shaftAt, sunkRivers, RIVER_DROP, greatCavern, isHallRoom } from '../src/shells.js';
 import { AFF } from '../src/rules/handler.js';
 import { addTerraces, inclines, inclineLift } from '../src/surface.js';
 import { buildRelief, dumpLumps, findDump, LOWEST as RELIEF_LOWEST } from '../src/relief.js';
@@ -102,7 +102,8 @@ export function bootWorld(root, { log = () => {} } = {}) {
         // build.js builds nothing for an "In the air..." room: nobody stands there.
         unbuilt: room.sector === SECTOR.AIR || undefined,
         // Built with walls round it, and a hollow tree's are round.
-        walled: room.sector !== SECTOR.AIR && !openAir(room),
+        // The Mud School's Arena is one hall in build.js, with no walls between its rooms.
+        walled: room.sector !== SECTOR.AIR && !openAir(room) && !isHallRoom(room),
         round: !openAir(room) && shellAttrs(room)?.named === 'tree',
         // A great cavern (shells.js): its walls are not the box's.
         great: !openAir(room) ? greatCavern(room) : null,

@@ -1903,7 +1903,34 @@ export function sbDressInterior({
   const name = room.name;
   const rugSafe = stairDir < 0;
 
-  if (sbRoomRole(room).isKeep) {
+  if (room.areaFile === 'school.are') {
+    // The Mud School: a rug of the school's blue and gold, and what a school
+    // keeps against its walls -- benches to sit the lessons on, a rack of
+    // practice weapons in the training room, books in the guild room, the
+    // store's shelves. Floor things only: its windows are actors.js's, and
+    // where they fall on a wall is not known here.
+    if (rugSafe) { wovenRug(geo, pos.x, pos.z, y0, 4.6, 3.4, 0x24406e, 0x172a48, 0xd8b04c); placed++; }
+    const benchAt = () => tryWall(1.65, 0.62, 0.85, false, (ax) => {
+      geo.pushTRS([ax, 0, 0.36]);
+      bench(world, { x: 0, z: 0, rot: 0, w: 1.55 });
+      geo.pop();
+    });
+    if (/training/i.test(name)) {
+      tryWall(1.6, 0.54, 1.85, true, (ax) => weaponRack(geo, ax, 1.55));
+      tryWall(1.6, 0.54, 1.85, true, (ax) => weaponRack(geo, ax, 1.55));
+      tryGoodsCluster('barrels');
+    } else if (/guild/i.test(name)) {
+      tryWall(1.7, 0.48, 1.92, true, (ax) => wallShelfUnit(world, ax, 1.65, 1.92, 'books', v));
+      tryWall(1.05, 0.64, 0.6, false, (ax) => oakChest(geo, ax, 0.98, 0.56));
+      benchAt();
+    } else if (/store/i.test(name)) {
+      tryWall(1.75, 0.48, 1.9, true, (ax) => wallShelfUnit(world, ax, 1.7, 1.9, 'general', v));
+      tryGoodsCluster('crates');
+    } else {
+      benchAt();
+      benchAt();
+    }
+  } else if (sbRoomRole(room).isKeep) {
     // "Rich golden tapestries drape the walls"; in the Hall of the DragonLords
     // "weapons of all types are mounted on the walls".
     if (rugSafe) { wovenRug(geo, pos.x, pos.z, y0, 5.0, 3.6, 0x7a1e26, 0x4c1218, 0xd8b04c); placed++; }

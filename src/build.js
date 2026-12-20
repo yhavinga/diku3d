@@ -22,7 +22,7 @@ import { buildGrass } from './grass.js';
 import {
   classifyShells, shellFor, shellAttrs, isOutdoor, sectorOf, isTreeLined, classifyCanopy, isCanopy, isOpenAir,
   isSewer, isEastern, eastStyle, isDeep, isHood, hoodStyle, isPark, isFrozen, markFrost, frontsFrost,
-  wayLid, isDrop, LID_FLIGHT, lidOpening, lidCeiling, DROP_OPENING, sunkRivers, RIVER_DROP, greatCavern,
+  wayLid, isDrop, LID_FLIGHT, lidOpening, lidCeiling, DROP_OPENING, sunkRivers, RIVER_DROP, greatCavern, isHallRoom,
 } from './shells.js';
 import { BESIDE } from './layout.js';
 import { planeOf, inclines, inclineLift, inclineCell, addTerraces } from './surface.js';
@@ -4412,11 +4412,17 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
 
   // --- rooms ---------------------------------------------------------------
 
+  // The Mud School's Arena as one hall (shells.js `isHallRoom`, `buildHall`).
+  const hall = hallOf(layout);
+  hallNow = hall;
+
   let roomsDone = 0;
   for (const cell of layout.order) {
     yield 0.017 + 0.183 * (roomsDone++ / layout.order.length);
     const room = cell.room;
     const pos = worldOf(cell);
+    // One of the Arena's rooms: part of the hall, walled only where a way leads out of it.
+    const inHall = !!hall && cell.level === hall.level && isHallRoom(room);
     // "The huge mound upon which the temple is built": everything in the
     // room stands on it.
     const lift = lifts.get(room.vnum) || 0;
@@ -4446,6 +4452,7 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
     // ones a ladder or a flight of steps took the wall from can be taken down.
     const decorFrom = decor.length; const lightsFrom = lights.length;
     const mats = pickMaterials(room, room.area);
+    if (inHall) mats.floor = 'sand';
     // A park takes grass rather than the cobbles its CITY sector would hand it.
     // Here and not inside `pickMaterials`, because an alley routed out of a
     // park room asks that same function for its surface -- and the paving
@@ -4481,7 +4488,7 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
       const c = open ? 2.0 : 1.8;
       return spans.some(([a, b]) => c > a && c < b) ? [] : [-c, c];
     };
-    const kit = (!openAir && !mats.cave && !mats.shire && !mats.shell && !mats.toldWall && !sbIndoor && instances)
+    const kit = (!openAir && !inHall && !mats.cave && !mats.shire && !mats.shell && !mats.toldWall && !sbIndoor && instances)
       ? (ruin && model(['ruin_wall_solid']) ? 'ruin_'
         : mats.holy && model(['temple_wall_solid']) ? 'temple_'
           : (model(['wall_solid']) ? '' : null))
@@ -4556,7 +4563,7 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
     // A roofless ruin is looked down into, and between a floor stopping at
     // the wall line and the ruin kit's inner face the world's grass showed as
     // a green seam along the foot of every wall. Its ash runs under them.
-    const half = airborne ? ROOM / 2 : (openAir || buried || ruin ? HALF : ROOM / 2);
+    const half = airborne ? ROOM / 2 : (openAir || buried || ruin || inHall ? HALF : ROOM / 2);
     if (openAir && !bridged) groundAt.set(cellKey(cell.level, cell.x, cell.z), mats.floor);
     // "The walls and ceiling seem miles away" (shells.js `greatCavern`): the
     // cavern builds its own floor, walls and roof, much larger than the box.
@@ -4581,7 +4588,7 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
       buildFloor({
         batcher, chunk, material: mats.floor, x: pos.x, y: pos.y, z: pos.z,
         half, holes: roomHoles.filter((h) => !h.ceiling), addPlatform, slab: !airborne,
-        shade: !openAir, tint: mats.floorTint,
+        shade: !openAir && !inHall, tint: mats.floorTint,
       });
     }
     if (openAir && !bridged && mats.floor === 'snow' && isFrozen(room) && batcher.materials.trodden) {
@@ -4842,6 +4849,22 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
       const crossSign = (p) => decor.push({
         kind: 'gateSign', x: p.x, y: pos.y + 2.7, z: p.z, rotY: (dir === 1 || dir === 3) ? Math.PI / 2 : 0, dx: fx, dz: fz, text: DIR_NAME[exitDir],
       });
+      if (way === 'up' && inHall) {
+        // "If you wish to get out of this Arena, just go up": with no wall to
+        // stand a ladder on, a knotted rope hangs from a hatch in the hall's
+        // ceiling, two and a half metres in from where the wall was.
+        const p = at(wall - 2.5, along);
+        batcher.add(box(0.07, hall.H - 0.35, 0.07), 'rope', place(p.x, pos.y + 0.35 + (hall.H - 0.35) / 2, p.z), { chunk });
+        for (let k = 0; k < 7; k++) batcher.add(box(0.13, 0.12, 0.13), 'rope', place(p.x, pos.y + 0.6 + k * 0.85, p.z), { chunk });
+        for (const [ox, oz, sx, sz] of [[-0.75, 0, 0.14, 1.64], [0.75, 0, 0.14, 1.64], [0, -0.75, 1.36, 0.14], [0, 0.75, 1.36, 0.14]]) {
+          batcher.add(box(sx, 0.16, sz), 'wood', place(p.x + ox, pos.y + hall.H - 0.08, p.z + oz), { chunk });
+        }
+        batcher.add(box(1.36, 0.02, 1.36), 'iron', place(p.x, pos.y + hall.H - 0.012, p.z), { chunk, tint: [0.05, 0.05, 0.05] });
+        claims.push([dir, along - 0.8, along + 0.8]);
+        if (crossing) crossSign(p); else portal(p, 1.2);
+        ways.push({ room: room.vnum, dir: exitDir, how: 'ladder', x: p.x, y: pos.y, z: p.z, face: dir });
+        return;
+      }
       if (way === 'up' && !openAir && model(['sewer_ladder'], 0)) {
         // "A ladder leads up": iron rungs to a dark round mouth, its back on
         // the wall face.
@@ -4940,6 +4963,8 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
 
       if (greatExt) {
         // The cavern's walls are its own (`buildGreatCavern`).
+      } else if (inHall && !hallKeeps(side, room)) {
+        // The hall's: no wall between its rooms, and its outer wall is `buildHall`'s.
       } else if (!openAir && !tree) {
         buildIndoorWall({
           batcher, chunk, mats, x: wx, y: pos.y, z: wz, rotY, open, kit, instances,
@@ -5238,7 +5263,8 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
       if (tree) {
         buildGreatTree({ batcher, instances, chunk, room, pos, sides, addCollider, addPlatform, decor, lights, materials, cell, layout });
       }
-      if (!ruin && !tree && !greatExt && top !== VAST_CEIL) {
+      if (inHall) rooms.get(room.vnum).cover = { x0: hall.x0, x1: hall.x1, z0: hall.z0, z1: hall.z1, y0: pos.y - SLAB, y1: pos.y + hall.H };
+      if (!ruin && !tree && !greatExt && top !== VAST_CEIL && !inHall) {
         buildCeiling({
           batcher, chunk, material: mats.ceil, x: pos.x, y: pos.y + top, z: pos.z,
           // Under a hill only the vault's flat crown is ceiling: out to the
@@ -5331,7 +5357,7 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
             beams: top === CEIL, holes: ceilHoles,
           });
         }
-      } else if (kit === null && !buried && cell.level >= 0 && !ruin && !tree) {
+      } else if (kit === null && !buried && cell.level >= 0 && !ruin && !tree && !inHall) {
         // `buried` is only a cave's: wyvern's cellar (#1634) is a level down
         // and not one, and its roof stood up through the common room's floor
         // over the fire pit's grate.
@@ -5345,7 +5371,7 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
       // Bywater Road are at street level and keep theirs, which is the whole
       // difference.
       // A ruin's windows are holes, and nobody is home in the gangs' lairs.
-      if (!isBuried(mats, cell) && !ruin && hood !== 'lair' && !tree && !sbIndoor) {
+      if (!isBuried(mats, cell) && !ruin && hood !== 'lair' && !tree && !sbIndoor && !inHall) {
         decor.push({
           kind: 'windows', x: pos.x, y: pos.y, z: pos.z,
           // On a log wall the casement sits on the logs' face, and the logs
@@ -5360,7 +5386,15 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
       }
       if (greatExt) { /* dressed by `buildGreatCavern` and the clutter placer */ }
       else if (isDeep(room)) buildSewerRoomProps({ room, pos, sides, decor, lights, instances, chunk, addCollider });
-      else if (!ruin && !tree) rooms.get(room.vnum).plan = buildInteriorProps({ room, pos, sides, decor, mats, holes: roomHoles.filter((h) => !h.ceiling), lights, kit, lined: sbIndoor && !shellKind });
+      else if (!ruin && !tree && !inHall) rooms.get(room.vnum).plan = buildInteriorProps({ room, pos, sides, decor, mats, holes: roomHoles.filter((h) => !h.ceiling), lights, kit, lined: sbIndoor && !shellKind });
+      if (!sbIndoor && sbRows && room.areaFile === 'school.are' && cell.level >= 0 && !inHall && !ruin && !tree && rooms.get(room.vnum).plan) {
+        // The Mud School keeps its stone, and gets the storybook kit's rug and furniture (sbmidgaard.js).
+        const was = batcher.indoor;
+        batcher.indoor = true;
+        const stairDir = stairPlans.find((p) => p.lower === cell)?.dir ?? -1;
+        sbDressInterior({ batcher, chunk, room, pos, sides, plan: rooms.get(room.vnum).plan, winSpans: null, ROOM, stairDir, addCollider });
+        batcher.indoor = was;
+      }
       if (sbIndoor) {
         // A storybook room's windows from inside, where nothing tall stands in front of them,
         // followed by prose-faithful interior dressing (shelves, racks, rugs, heraldry, goods).
@@ -5488,6 +5522,7 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
     }
   }
   batcher.indoor = false;
+  if (hall && !vista) buildHall({ hall, layout, batcher, chunkOf, addCollider, addPlatform, decor, lights });
   yield 0.2;
 
   // --- streets and corridors ----------------------------------------------
@@ -10802,6 +10837,183 @@ function sealStreet({ batcher, instances, link, worldOf, chunkOf, addCollider, l
  * buildings that fill the cells beside it become the street frontage; between
  * two indoor rooms it gets walls and a ceiling and becomes a corridor.
  */
+// --------------------------------------------------------------- the hall ----
+
+// The hall being built (`raise` sets it): what `buildAlley` asks of its corridors.
+let hallNow = null;
+const HALL_H = 6.8;      // under a room one level up (#3760 stands over the Arena's north wall)
+
+/**
+ * The Mud School's Arena (shells.js `isHallRoom`) as one rectangle of cells:
+ * its rooms' grid at one level, out to their walls' outer face. null when
+ * the zone has none.
+ */
+function hallOf(layout) {
+  const cells = layout.order.filter((c) => isHallRoom(c.room));
+  if (cells.length < 4) return null;
+  const level = cells[0].level;
+  const at = cells.filter((c) => c.level === level);
+  const xs = at.map((c) => c.x); const zs = at.map((c) => c.z);
+  const cx0 = Math.min(...xs); const cx1 = Math.max(...xs); const cz0 = Math.min(...zs); const cz1 = Math.max(...zs);
+  return {
+    level, cx0, cx1, cz0, cz1, H: HALL_H,
+    x0: cx0 * CELL - SHELL, x1: cx1 * CELL + SHELL, z0: cz0 * CELL - SHELL, z1: cz1 * CELL + SHELL,
+  };
+}
+
+/** The room on the far side of a room's side, or null. */
+const sideOther = (side, room) => side?.target?.room
+  || (side?.link ? (side.link.from.room === room ? side.link.to.room : side.link.from.room) : null);
+
+/** Does a hall room keep its wall on this side: where a way out of the hall goes through it. */
+const hallKeeps = (side, room) => {
+  if (!side || side.kind === 'shaft') return false;
+  const other = sideOther(side, room);
+  return !!other && !isHallRoom(other);
+};
+
+/**
+ * The Arena as one hall: "Ceilings can barely be seen in this huge Arena".
+ * Its rooms and the corridors between them keep their floors (sand) and lose
+ * their walls and ceilings (see the room loop and `buildAlley`); this lays
+ * the sand between them, a stone column with torches where four rooms meet,
+ * an outer wall of dressed stone with pilasters, plinth and cornice round the
+ * whole (a room's own wall where a way leads out of it, with the band above
+ * its eaves), banners between the pilasters, and a beamed timber ceiling on
+ * the column lines at `HALL_H`. Colliders: the columns and the outer wall.
+ */
+function buildHall({ hall, layout, batcher, chunkOf, addCollider, addPlatform, decor, lights }) {
+  const { level, cx0, cx1, cz0, cz1, H } = hall;
+  const y = level * LEVEL_H;
+  const was = batcher.indoor;
+  batcher.indoor = true;
+  const chunk = chunkOf({ level, x: Math.round((cx0 + cx1) / 2), z: Math.round((cz0 + cz1) / 2) });
+  const COL = 0.8; // a column's half width
+  // Sand where nothing else floors a cell, and a column in its middle.
+  for (let x = cx0; x <= cx1; x++) {
+    for (let z = cz0; z <= cz1; z++) {
+      if (layout.at(level, x, z) !== undefined || layout.passageAt(level, x, z)) continue;
+      const px = x * CELL; const pz = z * CELL;
+      const ch = chunkOf({ level, x, z });
+      batcher.add(plane(CELL, CELL, 4), 'sand', place(px, y, pz), { chunk: ch });
+      addPlatform(px - HALF, px + HALF, pz - HALF, pz + HALF, y);
+      batcher.add(box(COL * 2 + 0.5, 0.5, COL * 2 + 0.5), 'dressing', place(px, y + 0.25, pz), { chunk: ch, ao: wallAo(y) });
+      batcher.add(box(COL * 2, H - 1.1, COL * 2, 2, 4, 2), 'dressing', place(px, y + 0.5 + (H - 1.1) / 2, pz), { chunk: ch, ao: wallAo(y) });
+      batcher.add(box(COL * 2 + 0.6, 0.6, COL * 2 + 0.6), 'dressing', place(px, y + H - 0.3, pz), { chunk: ch });
+      addCollider(px - COL - 0.25, px + COL + 0.25, pz - COL - 0.25, pz + COL + 0.25, y, y + H);
+      for (let d = 0; d < 4; d++) {
+        const [dx, , dz] = DIR_STEP[d];
+        const tx = px + dx * (COL + 0.12); const tz = pz + dz * (COL + 0.12);
+        decor.push({ kind: 'torch', x: tx, y: y + 2.9, z: tz, rotY: FACE_ROT[d] + Math.PI });
+        if (d % 2 === ((x + z) & 1)) lights.push({ x: tx + dx * 0.5, y: y + 3.4, z: tz + dz * 0.5, color: 0xffa347, intensity: 9, radius: 12, flicker: true });
+      }
+    }
+  }
+  // The outer wall, side by side: N (z0), E (x1), S (z1), W (x0), a cell's width at a time.
+  const T = 0.7;
+  const keptAt = (d, i) => {
+    // The edge room on that side at grid index i, if it keeps its wall there.
+    const cx = d === 1 ? cx1 : d === 3 ? cx0 : i; const cz = d === 0 ? cz0 : d === 2 ? cz1 : i;
+    const v = layout.at(level, cx, cz);
+    if (v === undefined) return false;
+    const cell = layout.cells.get(v);
+    return hallKeeps((layout.sides.get(v) || [])[d], cell.room);
+  };
+  for (let d = 0; d < 4; d++) {
+    const along = d === 0 || d === 2;
+    const [i0, i1] = along ? [cx0, cx1] : [cz0, cz1];
+    const line = d === 0 ? hall.z0 : d === 1 ? hall.x1 : d === 2 ? hall.z1 : hall.x0;
+    const out = d === 0 || d === 3 ? -1 : 1;
+    const seg = (a0, a1, yb, yt) => {
+      const w = a1 - a0; const c = (a0 + a1) / 2; const m = line + out * T / 2;
+      const [sx, sz] = along ? [w, T] : [T, w];
+      const [px, pz] = along ? [c, m] : [m, c];
+      batcher.add(box(sx, yt - yb, sz, Math.max(1, Math.round(w / 4)), 3, 1), 'stonewall', place(px, yb + (yt - yb) / 2, pz), { chunk, ao: wallAo(y) });
+      if (yb <= y + 0.01) addCollider(px - sx / 2, px + sx / 2, pz - sz / 2, pz + sz / 2, y, yt);
+    };
+    for (let i = i0; i <= i1; i++) {
+      const a0 = Math.max(i * CELL - HALF, along ? hall.x0 : hall.z0) - (i === i0 ? T : 0);
+      const a1 = Math.min(i * CELL + HALF, along ? hall.x1 : hall.z1) + (i === i1 ? T : 0);
+      if (keptAt(d, i)) {
+        // The room's own wall stands here, doorway and all: the hall's wall either side of it and over its eaves.
+        const r0 = i * CELL - SHELL; const r1 = i * CELL + SHELL;
+        if (r0 - a0 > 0.01) seg(a0, r0, y, y + H + 0.3);
+        if (a1 - r1 > 0.01) seg(r1, a1, y, y + H + 0.3);
+        seg(r0, r1, y + CEIL + 1.1, y + H + 0.3);
+      } else {
+        seg(a0, a1, y, y + H + 0.3);
+      }
+    }
+    // Plinth and cornice along the inner face, pilasters on the room lines, banners between them.
+    const len = (along ? hall.x1 - hall.x0 : hall.z1 - hall.z0);
+    const mid = along ? (hall.x0 + hall.x1) / 2 : (hall.z0 + hall.z1) / 2;
+    const inner = (k) => line - out * k;
+    for (const [yy, hh, dd] of [[y + 0.25, 0.5, 0.14], [y + H - 0.45, 0.35, 0.22]]) {
+      const [sx, sz] = along ? [len, dd * 2] : [dd * 2, len];
+      const [px, pz] = along ? [mid, inner(0)] : [inner(0), mid];
+      batcher.add(box(sx, hh, sz), 'dressing', place(px, yy, pz), { chunk });
+    }
+    for (let i = i0; i <= i1; i += 1) {
+      const a = i * CELL;
+      if (!keptAt(d, i)) {
+        const [px, pz] = along ? [a, inner(0.2)] : [inner(0.2), a];
+        const [sx, sz] = along ? [1.2, 0.4] : [0.4, 1.2];
+        if ((i - i0) % 2 === 0) {
+          batcher.add(box(sx, H - 0.8, sz, 1, 3, 1), 'dressing', place(px, y + 0.5 + (H - 0.8) / 2, pz), { chunk });
+          const tx = along ? a : inner(0.45); const tz = along ? inner(0.45) : a;
+          decor.push({ kind: 'torch', x: tx, y: y + 2.9, z: tz, rotY: FACE_ROT[(d + 2) % 4] + Math.PI });
+          lights.push({ x: along ? a : inner(1.0), y: y + 3.4, z: along ? inner(1.0) : a, color: 0xffa347, intensity: 9, radius: 12, flicker: true });
+        } else {
+          hallBanner(batcher, chunk, { x: along ? a : inner(0.02), y: y + H - 0.9, z: along ? inner(0.02) : a, along, color: (i + d) % 2 ? [0.5, 0.12, 0.15] : [0.14, 0.25, 0.45] });
+          // A straw practice dummy on its post before the banner.
+          const qx = along ? a : inner(2.4); const qz = along ? inner(2.4) : a;
+          batcher.add(box(0.5, 0.18, 0.5), 'wood', place(qx, y + 0.09, qz), { chunk });
+          batcher.add(box(0.14, 1.95, 0.14), 'wood', place(qx, y + 1.0, qz), { chunk });
+          batcher.add(box(along ? 1.2 : 0.12, 0.12, along ? 0.12 : 1.2), 'wood', place(qx, y + 1.45, qz), { chunk });
+          batcher.add(box(0.5, 0.8, 0.36), 'thatch', place(qx, y + 1.2, qz), { chunk });
+          batcher.add(box(0.3, 0.32, 0.3), 'cloth', place(qx, y + 1.8, qz), { chunk, tint: [0.72, 0.62, 0.45] });
+          addCollider(qx - 0.35, qx + 0.35, qz - 0.35, qz + 0.35, y, y + 2.0);
+        }
+      }
+    }
+  }
+  // The ceiling over the lot, and beams on the column lines both ways.
+  const w = hall.x1 - hall.x0; const dpt = hall.z1 - hall.z0;
+  const cx = (hall.x0 + hall.x1) / 2; const cz = (hall.z0 + hall.z1) / 2;
+  for (let x = cx0; x <= cx1; x++) {
+    for (let z = cz0; z <= cz1; z++) {
+      const x0 = Math.max(x * CELL - HALF, hall.x0); const x1 = Math.min(x * CELL + HALF, hall.x1);
+      const z0 = Math.max(z * CELL - HALF, hall.z0); const z1 = Math.min(z * CELL + HALF, hall.z1);
+      batcher.add(box(x1 - x0, 0.3, z1 - z0), 'planks', place((x0 + x1) / 2, y + H + 0.15, (z0 + z1) / 2), { chunk: chunkOf({ level, x, z }), ao: () => 0.6 });
+    }
+  }
+  for (let x = cx0; x <= cx1; x++) {
+    if (((x - cx0) & 1) === 0) continue;
+    batcher.add(box(0.45, 0.55, dpt), 'wood', place(x * CELL, y + H - 0.275, cz), { chunk });
+  }
+  for (let z = cz0; z <= cz1; z++) {
+    if (((z - cz0) & 1) === 0) continue;
+    batcher.add(box(w, 0.5, 0.4), 'wood', place(cx, y + H - 0.8, z * CELL), { chunk });
+  }
+  // Lighter joists between, over the rooms' lines.
+  for (let x = cx0; x <= cx1; x++) {
+    if (((x - cx0) & 1) === 1) continue;
+    batcher.add(box(0.25, 0.3, dpt), 'wood', place(x * CELL, y + H - 0.15, cz), { chunk });
+  }
+  batcher.indoor = was;
+}
+
+const GILT_TINT = [0.89, 0.74, 0.38];
+/** A long banner hung under the hall's cornice: a field of `color` with a gilt border, against the wall. */
+function hallBanner(batcher, chunk, { x, y, z, along, color }) {
+  const W = 1.5; const L = 3.4;
+  const [sx, sz] = along ? [W, 0.04] : [0.04, W];
+  batcher.add(box(sx, L, sz), 'paint', place(x, y - L / 2, z), { chunk, tint: color });
+  const [bx, bz] = along ? [W + 0.12, 0.05] : [0.05, W + 0.12];
+  batcher.add(box(bx, 0.12, bz), 'paint', place(x, y + 0.04, z), { chunk, tint: GILT_TINT });
+  batcher.add(box(bx, 0.12, bz), 'paint', place(x, y - L - 0.02, z), { chunk, tint: GILT_TINT });
+}
+
 function buildAlley({ batcher, instances = null, link, worldOf, chunkOf, addCollider, addPlatform, lights, decor, mistCells, cabins = [], groundAt = null, cellKey = null, streetCells = null, lift = 0, streetClutter = null, river = null, inclineMap = null, groundY = 0 }) {
   const enclosed = alleyEnclosed(link);
   batcher.indoor = enclosed;
@@ -10833,12 +11045,15 @@ function buildAlley({ batcher, instances = null, link, worldOf, chunkOf, addColl
   // thatch, built per cell below.
   const passage = enclosed ? shirePassage(link) : null;
   const tunnel = !!passage;
-  const sbCorridor = sbRows && enclosed && level >= 0 && !underground(y)
+  // Between two of the Arena's rooms the corridor is the hall's floor and nothing else (`buildHall`).
+  const hallRun = enclosed && !!hallNow && level === hallNow.level && isHallRoom(link.from.room) && isHallRoom(link.to.room);
+  if (hallRun) mats.floor = 'sand';
+  const sbCorridor = sbRows && enclosed && level >= 0 && !underground(y) && !hallRun
     && (sbTown(link.from.room) || sbTown(link.to.room));
   // The Temple of Ofcol stands inside the Golden Citadel's walls: its corridors are the citadel's too.
   const keepEnd = (room) => sbRoomRole(room).isKeep || (room.areaFile === 'ofcol2.are' && /\b(temple|anteroom)\b/i.test(room.name));
   const sbCorridorKeep = sbCorridor && (keepEnd(link.from.room) || keepEnd(link.to.room));
-  if (enclosed && !tunnel) {
+  if (enclosed && !tunnel && !hallRun) {
     for (const [end, next] of [[link.from, chain[1]], [link.to, chain[chain.length - 2]]]) {
       const endMats = pickMaterials(end.room, end.room.area);
       if (!isBuried(endMats, end)) {
@@ -10898,7 +11113,7 @@ function buildAlley({ batcher, instances = null, link, worldOf, chunkOf, addColl
     }
     batcher.add(plane(CELL, CELL, 6), passage ? 'grass' : mats.floor, place(pos.x, y, pos.z), {
       chunk,
-      ao: enclosed && !passage ? floorAo(pos.x, pos.z, HALF, HALF)
+      ao: enclosed && !passage && !hallRun ? floorAo(pos.x, pos.z, HALF, HALF)
         : (!enclosed && !passage && (mats.floor === 'sbcobble' || mats.floor === 'sbflagstone')) ? sbPaveTone : null,
       indoor: passage ? false : batcher.indoor,
     });
@@ -10970,6 +11185,8 @@ function buildAlley({ batcher, instances = null, link, worldOf, chunkOf, addColl
       }
       continue;
     }
+    // The hall's floor, laid above; its walls, ceiling and light are `buildHall`'s.
+    if (hallRun) continue;
 
     // In a storybook town a corridor above ground has an outside to look at
     // (`sbCorridorSkin`): its plaster box is pulled 0.06 m in behind the skin.

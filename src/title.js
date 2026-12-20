@@ -75,7 +75,7 @@ export function holdTitle({ loading }) {
     start = replay;
     loading.classList.remove('on-title');
   }, true);
-  for (const id of ['enter', 'continue', 'connect-alone']) {
+  for (const id of ['enter', 'enter-town', 'continue', 'connect-alone']) {
     const button = $(id);
     hold(button, 'click', () => button.click());
   }

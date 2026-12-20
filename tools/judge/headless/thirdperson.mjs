@@ -67,6 +67,9 @@ const PLACES = [
   { name: 'ofcol-keep', vnum: 679, offsets: [[3.5, 0], [-3.5, 0], [0, 3.5], [0, -3.5], [0, 0]] },
   // Under the arch of the street carried over Village street (sbmidgaard.js `sbUnderArch`), and by the Shire's mill leat.
   { name: 'ofcol-underpass', vnum: 5551, offsets: [[0, -9], [0, -13], [2.5, -11], [-2.5, -11], [0, -6]] },
+  // The Mud School's Arena as one hall (build.js `buildHall`): by a column, by the outer wall, under a rope.
+  { name: 'school-arena', vnum: 3734, offsets: [[0, 0], [5.5, 5.5], [-5.5, -5.5], [3.5, 0], [0, -3.5]] },
+  { name: 'school-arena-wall', vnum: 3727, offsets: [[-3.5, 0], [-4.5, 3], [0, 0], [-4.5, -3], [2, 0]] },
   { name: 'shire-mill', vnum: 1124, offsets: [[-3.5, 0], [-3.5, 3.5], [-3.5, -3.5], [0, 0], [3.5, 0]] },
 ];
 // Limits. BLACK is the max channel at or under which a pixel is "RGB 0".

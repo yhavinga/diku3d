@@ -804,6 +804,7 @@ async function boot() {
   if (saved) {
     continueButton.hidden = false;
     continueButton.textContent = `continue — ${saved.className}, level ${saved.level}`;
+    dom.title.classList.add('has-save');
   }
   // The server form too opens before there is a world. Sending it is held
   // until there is one, so these callbacks only ever run once everything
@@ -2359,7 +2360,7 @@ async function boot() {
    * mouse alongside; without it the keys still walk, step and fight, and the
    * next click on the view asks again.
    */
-  const begin = (fromSave, { alone = false } = {}) => {
+  const begin = (fromSave, { alone = false, town = false } = {}) => {
     if (!begun) {
       begun = true;
       if (titleReel) titleReel.stop();
@@ -2376,7 +2377,11 @@ async function boot() {
       // first sign is about. A `?room=` is a harness's, and starts there.
       else if (alone && !params.get('room')) {
         schoolKit(game.state, world);
-        crossTo(ROOM_VNUM_SCHOOL, { yaw: arrivalYaw(world, plan, ROOM_VNUM_SCHOOL, null), why: 'new' });
+        // Or, for someone who has been before, at the Temple of Midgaard -- the
+        // mud's own recall point, where the school's way out leads anyway. The
+        // home zone is built behind the title, standing there already.
+        if (town) { if (zone !== plan.zoneOf(HOME_START)) crossTo(HOME_START, { yaw: arrivalYaw(world, plan, HOME_START, null), why: 'new' }); }
+        else crossTo(ROOM_VNUM_SCHOOL, { yaw: arrivalYaw(world, plan, ROOM_VNUM_SCHOOL, null), why: 'new' });
       }
     }
     audio.start();
@@ -2386,6 +2391,7 @@ async function boot() {
   };
   continueButton.addEventListener('click', () => begin(true));
   dom.enter.addEventListener('click', () => begin(false, { alone: true }));
+  document.getElementById('enter-town').addEventListener('click', () => begin(false, { alone: true, town: true }));
 
   // Or a server's world (src/link.js): this game becomes the server's copy,
   // and these are the hands it borrows from the page to move you about.

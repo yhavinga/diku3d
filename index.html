@@ -230,9 +230,24 @@
   /* The vignette darkens a wide screen's left half; upright, the type sits over lit houses too. */
   #title.desktop-only::before { background: rgba(4,4,7,0.62); }
   #title.desktop-only #enter, #title.desktop-only #class-pick, #title.desktop-only #continue,
+  #title.desktop-only #starts, #title.desktop-only #new-game,
   #title.desktop-only #connect-open, #title.desktop-only #connect, #title.desktop-only #keys { display: none; }
+  /* The two ways into a new game, side by side: the school (the mud's own
+     start) and the Temple of Midgaard, for someone who has been before. */
+  #starts { margin-top: 20px; display: flex; gap: 10px; align-items: stretch; pointer-events: auto; }
+  #new-game { display: none; margin: 18px 0 0; font-family: var(--mono); font-size: 10px; letter-spacing: 0.3em;
+    text-transform: uppercase; color: var(--gold); opacity: 0.7; }
+  #enter-town { pointer-events: auto; cursor: pointer; font-family: var(--mono); font-size: 11px; letter-spacing: 0.22em;
+    text-transform: uppercase; color: var(--gold); background: rgba(8,7,6,0.45); border: 1px solid rgba(224,189,119,0.7);
+    padding: 12px 24px; border-radius: 2px; transition: background 140ms ease, border-color 140ms ease; }
+  #enter-town:hover { background: rgba(224,189,119,0.12); border-color: rgba(224,189,119,1); }
+  /* With a character saved, going on with it is the big door, above the new game. */
+  #title.has-save #new-game { display: block; }
+  #title.has-save #starts { margin-top: 8px; }
+  #title.has-save #enter { color: var(--gold); background: rgba(8,7,6,0.45); border: 1px solid rgba(224,189,119,0.7); padding: 12px 24px; }
+  #title.has-save #enter:hover { box-shadow: none; background: rgba(224,189,119,0.12); }
   #enter {
-    margin-top: 20px; pointer-events: auto; cursor: pointer;
+    pointer-events: auto; cursor: pointer;
     font-family: var(--mono); font-size: 11px; letter-spacing: 0.22em; text-transform: uppercase;
     color: #0d0c0a; background: var(--gold); border: none; padding: 13px 30px; border-radius: 2px;
     transition: transform 140ms ease, box-shadow 140ms ease;
@@ -247,10 +262,10 @@
   #class-pick button:hover { opacity: 1; }
   #class-pick button.on { opacity: 1; border-color: rgba(224,189,119,0.8); background: rgba(224,189,119,0.1); }
   /* A way back to the character you saved. */
-  #continue { margin-top: 4px; pointer-events: auto; cursor: pointer; font-family: var(--mono); font-size: 10.5px;
-    letter-spacing: 0.2em; text-transform: uppercase; color: var(--gold); background: transparent;
-    border: 1px solid rgba(224,189,119,0.45); padding: 10px 22px; border-radius: 2px; }
-  #continue:hover { background: rgba(224,189,119,0.08); }
+  #continue { margin-top: 20px; pointer-events: auto; cursor: pointer; font-family: var(--mono); font-size: 12px;
+    letter-spacing: 0.22em; text-transform: uppercase; color: #0d0c0a; background: var(--gold);
+    border: none; padding: 15px 34px; border-radius: 2px; transition: transform 140ms ease, box-shadow 140ms ease; }
+  #continue:hover { transform: translateY(-1px); box-shadow: 0 8px 26px rgba(224,189,119,0.28); }
   #continue[hidden] { display: none; }
   /* The other door: a server (src/link-ui.js). Playing alone stays the big one, but as an
      underlined line nobody saw that meeting other players means connecting first. */
@@ -285,6 +300,7 @@
      way back: the link that opened it read as the form's heading, not as the
      button that closes it. */
   #title.connecting #keys, #title.connecting #class-pick, #title.connecting #continue, #title.connecting #enter,
+  #title.connecting #starts, #title.connecting #new-game,
   #title.connecting #connect-open { display: none; }
   /* The form is tall with a new character's fields open: the title gives it
      the room, from the top down, and the credits follow it rather than lie
@@ -476,9 +492,10 @@
   <h1>DIKU3D</h1>
   <h2>Midgaard · Haon Dor · Moria · the Shire · and nearly forty more<span>DikuMUD · Merc 2.1 · in three dimensions</span></h2>
   <p id="desktop-only" hidden>For now Diku3D needs a keyboard and mouse, and more memory than a phone browser gives a page. Open diku3d.com on a computer to play.</p>
-  <button id="enter">enter the mud school</button>
-  <div id="class-pick"><span>alone, as a</span><button data-class="3" class="on">warrior</button><button data-class="0">mage</button><button data-class="1">cleric</button><button data-class="2">thief</button></div>
   <button id="continue" hidden></button>
+  <p id="new-game">start a new game</p>
+  <div id="starts"><button id="enter">enter the mud school</button><button id="enter-town">start in midgaard</button></div>
+  <div id="class-pick"><span>start as a</span><button data-class="3" class="on">warrior</button><button data-class="0">mage</button><button data-class="1">cleric</button><button data-class="2">thief</button></div>
   <button id="connect-open" type="button">play with others · connect to a server<span id="online" hidden></span></button>
   <form id="connect" hidden autocomplete="on">
     <label>server <input id="connect-address" spellcheck="false" autocapitalize="off" autocomplete="url"></label>
