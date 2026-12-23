@@ -32,7 +32,8 @@ import { MURAL_REGIONS, faceRegion, bloodRegion } from './textures.js';
 import { SbWorld } from './sb/shim.js';
 import { house as sbHouse } from './sb/house.js';
 import { flushToBatcher } from './sb/bridge.js';
-import { stall as sbStall, festoon as sbFestoonLine, festoonMast as sbFestoonMast, AWNINGS as SB_AWNINGS } from './sb/props.js';
+import { stall as sbStall, festoon as sbFestoonLine, festoonMast as sbFestoonMast, AWNINGS as SB_AWNINGS, noticeBoard as sbNoticeBoard } from './sb/props.js';
+import { bench as sbBench } from './sb/furniture.js';
 import { boat as sbBoat, mooringPole as sbMooringPole } from './sb/boats.js';
 import { climber as sbClimber } from './sb/flora.js';
 import { stoneWall as sbStoneWall } from './sb/arch.js';
@@ -4423,6 +4424,9 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
     const pos = worldOf(cell);
     // One of the Arena's rooms: part of the hall, walled only where a way leads out of it.
     const inHall = !!hall && cell.level === hall.level && isHallRoom(room);
+    // A room standing inside the hall's height (#3760): no roof under the hall's ceiling.
+    const underHall = !!hall && cell.level > hall.level && (cell.level - hall.level) * LEVEL_H < hall.H
+      && pos.x > hall.x0 && pos.x < hall.x1 && pos.z > hall.z0 && pos.z < hall.z1;
     // "The huge mound upon which the temple is built": everything in the
     // room stands on it.
     const lift = lifts.get(room.vnum) || 0;
@@ -4854,12 +4858,14 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
         // stand a ladder on, a knotted rope hangs from a hatch in the hall's
         // ceiling, two and a half metres in from where the wall was.
         const p = at(wall - 2.5, along);
-        batcher.add(box(0.07, hall.H - 0.35, 0.07), 'rope', place(p.x, pos.y + 0.35 + (hall.H - 0.35) / 2, p.z), { chunk });
-        for (let k = 0; k < 7; k++) batcher.add(box(0.13, 0.12, 0.13), 'rope', place(p.x, pos.y + 0.6 + k * 0.85, p.z), { chunk });
+        // Up to the floor of the room over this one where there is one (#3744 under #3760), else the hall's ceiling.
+        const top = layout.at(cell.level + 1, cell.x, cell.z) !== undefined ? LEVEL_H - SLAB : hall.H;
+        batcher.add(box(0.07, top - 0.35, 0.07), 'rope', place(p.x, pos.y + 0.35 + (top - 0.35) / 2, p.z), { chunk });
+        for (let k = 0; k < Math.floor((top - 1.2) / 0.85); k++) batcher.add(box(0.13, 0.12, 0.13), 'rope', place(p.x, pos.y + 0.6 + k * 0.85, p.z), { chunk });
         for (const [ox, oz, sx, sz] of [[-0.75, 0, 0.14, 1.64], [0.75, 0, 0.14, 1.64], [0, -0.75, 1.36, 0.14], [0, 0.75, 1.36, 0.14]]) {
-          batcher.add(box(sx, 0.16, sz), 'wood', place(p.x + ox, pos.y + hall.H - 0.08, p.z + oz), { chunk });
+          batcher.add(box(sx, 0.16, sz), 'wood', place(p.x + ox, pos.y + top - 0.08, p.z + oz), { chunk });
         }
-        batcher.add(box(1.36, 0.02, 1.36), 'iron', place(p.x, pos.y + hall.H - 0.012, p.z), { chunk, tint: [0.05, 0.05, 0.05] });
+        batcher.add(box(1.36, 0.02, 1.36), 'iron', place(p.x, pos.y + top - 0.012, p.z), { chunk, tint: [0.05, 0.05, 0.05] });
         claims.push([dir, along - 0.8, along + 0.8]);
         if (crossing) crossSign(p); else portal(p, 1.2);
         ways.push({ room: room.vnum, dir: exitDir, how: 'ladder', x: p.x, y: pos.y, z: p.z, face: dir });
@@ -5231,7 +5237,7 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
           if (room.vnum === 3001) sbTempleCrown({ batcher, chunk, pos, yBase: pos.y + CEIL, lights });
           else sbAltarRoof({ batcher, chunk, pos, yBase: pos.y + CEIL });
           batcher.indoor = true;
-        } else {
+        } else if (!underHall) {
           instances.add(`${kit}roof`, { x: pos.x, y: pos.y + CEIL, z: pos.z, rotY: 0 }, chunk);
         }
       }
@@ -5357,7 +5363,7 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
             beams: top === CEIL, holes: ceilHoles,
           });
         }
-      } else if (kit === null && !buried && cell.level >= 0 && !ruin && !tree && !inHall) {
+      } else if (kit === null && !buried && cell.level >= 0 && !ruin && !tree && !inHall && !underHall) {
         // `buried` is only a cave's: wyvern's cellar (#1634) is a level down
         // and not one, and its roof stood up through the common room's floor
         // over the fire pit's grate.
@@ -10841,7 +10847,10 @@ function sealStreet({ batcher, instances, link, worldOf, chunkOf, addCollider, l
 
 // The hall being built (`raise` sets it): what `buildAlley` asks of its corridors.
 let hallNow = null;
-const HALL_H = 6.8;      // under a room one level up (#3760 stands over the Arena's north wall)
+// "Ceilings can barely be seen": two storeys and most of a third. #3760, the
+// Safe Room one level up over the north wall's middle, stands inside it as a
+// loge on the north wall, on two columns (`buildHall`), its roof left off.
+const HALL_H = 13.6;
 
 /**
  * The Mud School's Arena (shells.js `isHallRoom`) as one rectangle of cells:
@@ -10900,6 +10909,8 @@ function buildHall({ hall, layout, batcher, chunkOf, addCollider, addPlatform, d
       batcher.add(box(COL * 2 + 0.5, 0.5, COL * 2 + 0.5), 'dressing', place(px, y + 0.25, pz), { chunk: ch, ao: wallAo(y) });
       batcher.add(box(COL * 2, H - 1.1, COL * 2, 2, 4, 2), 'dressing', place(px, y + 0.5 + (H - 1.1) / 2, pz), { chunk: ch, ao: wallAo(y) });
       batcher.add(box(COL * 2 + 0.6, 0.6, COL * 2 + 0.6), 'dressing', place(px, y + H - 0.3, pz), { chunk: ch });
+      // A moulded band at the height the festoons and chandeliers hang from.
+      batcher.add(box(COL * 2 + 0.3, 0.3, COL * 2 + 0.3), 'dressing', place(px, y + HALL_BAND, pz), { chunk: ch });
       addCollider(px - COL - 0.25, px + COL + 0.25, pz - COL - 0.25, pz + COL + 0.25, y, y + H);
       for (let d = 0; d < 4; d++) {
         const [dx, , dz] = DIR_STEP[d];
@@ -10964,7 +10975,7 @@ function buildHall({ hall, layout, batcher, chunkOf, addCollider, addPlatform, d
           decor.push({ kind: 'torch', x: tx, y: y + 2.9, z: tz, rotY: FACE_ROT[(d + 2) % 4] + Math.PI });
           lights.push({ x: along ? a : inner(1.0), y: y + 3.4, z: along ? inner(1.0) : a, color: 0xffa347, intensity: 9, radius: 12, flicker: true });
         } else {
-          hallBanner(batcher, chunk, { x: along ? a : inner(0.02), y: y + H - 0.9, z: along ? inner(0.02) : a, along, color: (i + d) % 2 ? [0.5, 0.12, 0.15] : [0.14, 0.25, 0.45] });
+          hallBanner(batcher, chunk, { x: along ? a : inner(0.02), y: y + HALL_BAND + 1.6, z: along ? inner(0.02) : a, along, color: (i + d) % 2 ? [0.5, 0.12, 0.15] : [0.14, 0.25, 0.45] });
           // A straw practice dummy on its post before the banner.
           const qx = along ? a : inner(2.4); const qz = along ? inner(2.4) : a;
           batcher.add(box(0.5, 0.18, 0.5), 'wood', place(qx, y + 0.09, qz), { chunk });
@@ -10976,6 +10987,88 @@ function buildHall({ hall, layout, batcher, chunkOf, addCollider, addPlatform, d
         }
       }
     }
+  }
+  // A room standing inside the hall's height (#3760) is a loge: where its
+  // corners are not on the outer wall, a column from the sand to its floor.
+  for (const c of layout.order) {
+    if (c.level <= level || (c.level - level) * LEVEL_H >= H) continue;
+    const px = c.x * CELL; const pz = c.z * CELL;
+    if (px < hall.x0 || px > hall.x1 || pz < hall.z0 || pz > hall.z1) continue;
+    const floor = (c.level - level) * LEVEL_H - SLAB;
+    for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      const qx = px + sx * (SHELL - 0.55); const qz = pz + sz * (SHELL - 0.55);
+      if (qx - hall.x0 < 1.2 || hall.x1 - qx < 1.2 || qz - hall.z0 < 1.2 || hall.z1 - qz < 1.2) continue;
+      batcher.add(box(1.3, 0.4, 1.3), 'dressing', place(qx, y + 0.2, qz), { chunk, ao: wallAo(y) });
+      batcher.add(box(0.9, floor - 0.8, 0.9, 1, 3, 1), 'dressing', place(qx, y + 0.4 + (floor - 0.8) / 2, qz), { chunk, ao: wallAo(y) });
+      batcher.add(box(1.2, 0.4, 1.2), 'dressing', place(qx, y + floor - 0.2, qz), { chunk });
+      addCollider(qx - 0.65, qx + 0.65, qz - 0.65, qz + 0.65, y, y + floor);
+    }
+    // A beam under its open edge, between the two.
+    batcher.add(box(SHELL * 2, 0.5, 0.45), 'wood', place(px, y + floor - 0.25, pz + (pz - hall.z0 < hall.z1 - pz ? 1 : -1) * (SHELL - 0.3)), { chunk });
+  }
+  // Iron chandeliers over the ways between the rooms, each a ring of candles
+  // on chains from the ceiling, and a light of its own.
+  for (let x = cx0; x <= cx1; x++) {
+    for (let z = cz0; z <= cz1; z++) {
+      if (!layout.passageAt(level, x, z) || ((x - cx0) & 1) !== 1 || ((z - cz0) & 1) !== 0) continue;
+      if (layout.at(level + 1, x, z) !== undefined) continue;
+      const px = x * CELL; const pz = z * CELL; const cy = y + HALL_BAND - 0.6;
+      const ch = chunkOf({ level, x, z });
+      const R = 1.15; const n = 10;
+      for (let k = 0; k < n; k++) {
+        const a0 = (k / n) * Math.PI * 2; const a1 = ((k + 1) / n) * Math.PI * 2;
+        const mx = px + Math.cos((a0 + a1) / 2) * R; const mz = pz + Math.sin((a0 + a1) / 2) * R;
+        const len = 2 * R * Math.sin(Math.PI / n);
+        batcher.add(box(len + 0.04, 0.08, 0.08), 'iron', new THREE.Matrix4().compose(new THREE.Vector3(mx, cy, mz), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, -(a0 + a1) / 2 + Math.PI / 2, 0)), new THREE.Vector3(1, 1, 1)), { chunk: ch, tint: [0.2, 0.18, 0.16] });
+        const cxk = px + Math.cos(a0) * R; const czk = pz + Math.sin(a0) * R;
+        batcher.add(box(0.07, 0.26, 0.07), 'plaster', place(cxk, cy + 0.17, czk), { chunk: ch, tint: [1.1, 1.02, 0.86] });
+      }
+      for (let k = 0; k < 3; k++) {
+        const a = (k / 3) * Math.PI * 2;
+        const ax = px + Math.cos(a) * R * 0.5; const az = pz + Math.sin(a) * R * 0.5;
+        const top = y + H; const len = top - cy;
+        batcher.add(box(0.035, len, 0.035), 'iron', place(ax, cy + len / 2, az), { chunk: ch, tint: [0.2, 0.18, 0.16] });
+      }
+      lights.push({ x: px, y: cy - 0.3, z: pz, color: 0xffb060, intensity: 16, radius: 18, flicker: true });
+    }
+  }
+  // Strings of glass lanterns from column to column (storybook props.js
+  // `festoon`), slung at the columns' band, which light as the evening comes on.
+  {
+    const world = sbWorldAt(y);
+    world.geo.lean = true;
+    const at = (x, z) => [x * CELL, y + HALL_BAND, z * CELL];
+    let k = 0;
+    for (let x = cx0 + 1; x <= cx1 - 1; x += 2) {
+      for (let z = cz0 + 1; z <= cz1 - 1; z += 2) {
+        if (x + 2 <= cx1 - 1) sbFestoonLine(world, at(x, z), at(x + 2, z), { sag: 0.04, every: 1.1, from: 0.15, seed: k++ });
+        if (z + 2 <= cz1 - 1) sbFestoonLine(world, at(x, z), at(x, z + 2), { sag: 0.04, every: 1.1, from: 0.2, seed: k++ });
+      }
+    }
+    // Benches for those who watch, under the torches on the pilasters, and the arena's notice board by the way in.
+    for (let d = 0; d < 4; d++) {
+      const along = d === 0 || d === 2;
+      const [i0, i1] = along ? [cx0, cx1] : [cz0, cz1];
+      const line = d === 0 ? hall.z0 : d === 1 ? hall.x1 : d === 2 ? hall.z1 : hall.x0;
+      const out = d === 0 || d === 3 ? -1 : 1;
+      const rot = [0, -Math.PI / 2, Math.PI, Math.PI / 2][d];
+      for (let i = i0; i <= i1; i += 2) {
+        if (keptAt(d, i)) {
+          const bx = along ? i * CELL + 3.6 : line - out * 1.6; const bz = along ? line - out * 1.6 : i * CELL + 3.6;
+          sbNoticeBoard(world, { x: bx, z: bz, rot, seed: 3 });
+          addCollider(bx - 0.8, bx + 0.8, bz - 0.8, bz + 0.8, y, y + 2.2);
+          continue;
+        }
+        for (const off of [-2.4, 2.4]) {
+          const bx = along ? i * CELL + off : line - out * 0.75; const bz = along ? line - out * 0.75 : i * CELL + off;
+          sbBench(world, { x: bx, z: bz, rot, w: 2.0 });
+          const [hx, hz] = along ? [1.05, 0.35] : [0.35, 1.05];
+          addCollider(bx - hx, bx + hx, bz - hz, bz + hz, y, y + 0.9);
+        }
+      }
+    }
+    flushToBatcher(world, batcher, chunk);
+    world.clearRecords();
   }
   // The ceiling over the lot, and beams on the column lines both ways.
   const w = hall.x1 - hall.x0; const dpt = hall.z1 - hall.z0;
@@ -11004,9 +11097,11 @@ function buildHall({ hall, layout, batcher, chunkOf, addCollider, addPlatform, d
 }
 
 const GILT_TINT = [0.89, 0.74, 0.38];
+/** The height of the hall columns' band, its festoons and chandeliers, and the banners' tops. */
+const HALL_BAND = 7.2;
 /** A long banner hung under the hall's cornice: a field of `color` with a gilt border, against the wall. */
 function hallBanner(batcher, chunk, { x, y, z, along, color }) {
-  const W = 1.5; const L = 3.4;
+  const W = 2.0; const L = 5.6;
   const [sx, sz] = along ? [W, 0.04] : [0.04, W];
   batcher.add(box(sx, L, sz), 'paint', place(x, y - L / 2, z), { chunk, tint: color });
   const [bx, bz] = along ? [W + 0.12, 0.05] : [0.05, W + 0.12];

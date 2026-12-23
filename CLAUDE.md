@@ -934,8 +934,11 @@ choose.
   `hallOf`/`buildHall`): its 25 rooms lose their walls, kit, roofs, ceilings,
   windows and props, their floors (sand) run to the cell edge, the corridors
   between them are floor only, and `buildHall` lays the rest -- sand, columns
-  with torches, the outer wall with banners and practice dummies, a beamed
-  ceiling at `HALL_H` 6.8 m (under #3760, one level up). The layout still
+  with torches, the outer wall with banners, benches and practice dummies,
+  iron chandeliers and storybook festoons at `HALL_BAND`, a beamed ceiling at
+  `HALL_H` 13.6 m. #3760, one level up over the north wall, stands inside it
+  as a loge on two columns, its roof left off (`underHall`); the rope under
+  it ends at its floor. The layout still
   walls them, so no cell moves; the server must not (`walled` in
   server/world.mjs skips `isHallRoom`), or every step across the hall is
   refused. The rooms' `up` exits are knotted ropes to ceiling hatches.

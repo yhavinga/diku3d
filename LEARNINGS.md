@@ -19,6 +19,14 @@ is an opinion.
   hall), rooftile roofs under the hall's ceiling (`buildRoof` for kit-less
   rooms), and 25 iron ladders to round mouths floating where the walls were
   (the `up` fixture assumes a wall: ropes from ceiling hatches instead).
+- **A taller hall swallows the room above it.** At 13.6 m the ceiling is over
+  #3760's floor (7.15 m), so the Safe Room stands in the hall: with its roof
+  left off and two columns under its open edge it reads as a loge over the
+  way in -- "you feel as if you are being watched". Measured after:
+  walkable school 418,436 steps none refused, thirdperson 480 poses clean.
+- **macOS empties /tmp under a long session**: the headless checks' Playwright
+  install there lost its files twice (`Cannot find module .../index.mjs`).
+  Keep it somewhere that is not cleaned.
 - **Indoor floors stop at `ROOM / 2`.** With the walls gone the 1.5 m strip to
   the cell edge was bare ground 0.47 m lower; hall rooms floor to `HALF`.
 
