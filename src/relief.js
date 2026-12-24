@@ -438,15 +438,22 @@ export function buildRelief(layout, { areaFile = 'shire.are', openAir, smialName
     dForeign: (x, z) => dForeign[Math.round(J(z)) * nx + Math.round(I(x))],
     /** The slope at (x, z): [d/dx, d/dz]. */
     grad: (x, z) => [(at(x + E, z) - at(x - E, z)) / (2 * E), (at(x, z + E) - at(x, z - E)) / (2 * E)],
-    /** Lowest and highest over a rectangle. */
+    /** Lowest and highest over a rectangle (exact over the bilinear grid). */
     range(ax, bx, az, bz) {
-      let lo = Infinity; let hi = -Infinity;
-      const sx = Math.max(1, Math.ceil((bx - ax) / 1.5)); const sz = Math.max(1, Math.ceil((bz - az) / 1.5));
-      for (let a = 0; a <= sx; a++) {
-        for (let b = 0; b <= sz; b++) {
-          const h = at(ax + ((bx - ax) * a) / sx, az + ((bz - az) * b) / sz);
-          if (h < lo) lo = h; if (h > hi) hi = h;
-        }
+      if (bx <= x0 || ax >= x1 || bz <= z0 || az >= z1) return [0, 0];
+      const outside = ax < x0 || bx > x1 || az < z0 || bz > z1;
+      let lo = outside ? 0 : Infinity; let hi = outside ? 0 : -Infinity;
+      const take = (h) => { if (h < lo) lo = h; if (h > hi) hi = h; };
+      const cx0 = Math.max(ax, x0); const cx1 = Math.min(bx, x1);
+      const cz0 = Math.max(az, z0); const cz1 = Math.min(bz, z1);
+      take(at(cx0, cz0)); take(at(cx1, cz0)); take(at(cx0, cz1)); take(at(cx1, cz1));
+      const i0 = Math.max(0, Math.ceil(I(cx0))); const i1 = Math.min(nx - 2, Math.floor(I(cx1)));
+      const j0 = Math.max(0, Math.ceil(J(cz0))); const j1 = Math.min(nz - 2, Math.floor(J(cz1)));
+      for (let i = i0; i <= i1; i++) { const x = x0 + i * RES; take(at(x, cz0)); take(at(x, cz1)); }
+      for (let j = j0; j <= j1; j++) { const z = z0 + j * RES; take(at(cx0, z)); take(at(cx1, z)); }
+      for (let j = j0; j <= j1; j++) {
+        const row = j * nx;
+        for (let i = i0; i <= i1; i++) take(H[row + i]);
       }
       return [lo, hi];
     },

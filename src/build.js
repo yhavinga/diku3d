@@ -524,7 +524,7 @@ const RELIEF_SAG = 0.02;
  * and a tile a hole in the ground cuts (a stair going down) is cut round it.
  * Heights and normals are the relief's own, so the hills shade smoothly.
  */
-function buildReliefGround({ batcher, relief, y, holes }) {
+function* buildReliefGround({ batcher, relief, y, holes }) {
   const T = 2;
   const b = relief.box;
   const grow = (xs, z0, z1) => {
@@ -615,7 +615,8 @@ function buildReliefGround({ batcher, relief, y, holes }) {
     for (let i = 0; i < ring.length; i++) loose.idx.push(m, ring[i], ring[(i + 1) % ring.length]);
   };
   const gz0 = Math.floor(b.z0 / T) * T; const gx0 = Math.floor(b.x0 / T) * T;
-  for (let z = gz0; z < b.z1; z += T) {
+  const rows = Math.max(1, Math.ceil((b.z1 - gz0) / T));
+  for (let row = 0, z = gz0; z < b.z1; z += T, row++) {
     let run = [];
     const flush = () => { if (run.length > 1) grow(run, z, z + T); run = []; };
     for (let x = gx0; x < b.x1; x += T) {
@@ -633,6 +634,7 @@ function buildReliefGround({ batcher, relief, y, holes }) {
       run.push(x + T);
     }
     flush();
+    yield row / rows;
   }
   if (loose.idx.length) {
     const geo = new THREE.BufferGeometry();
@@ -2750,7 +2752,7 @@ const turnRank = (s, o) => {
   return o === (f + 3) % 4 ? 0 : o === f ? 1 : 2;
 };
 
-function crossingPlan(layout, world, river, cellKey) {
+function* crossingPlan(layout, world, river, cellKey) {
   const exitTo = new Set();
   for (const cell of layout.order) for (const e of cell.room.exits) if (e) exitTo.add(`${cell.vnum}>${e.to}`);
   const joined = (a, b) => a === b || (exitTo.has(`${a}>${b}`) && exitTo.has(`${b}>${a}`));
@@ -2805,7 +2807,7 @@ function crossingPlan(layout, world, river, cellKey) {
       clusters.get(r).push(k);
     }
     for (const cells of clusters.values()) {
-      const solved = solveCrossings({ cells, conflict, through, harmless, river, cellKey, planned: plan });
+      const solved = yield* solveCrossings({ cells, conflict, through, harmless, river, cellKey, planned: plan });
       if (!solved) continue;
       for (const [k, entry] of solved) plan.set(k, entry);
     }
@@ -2819,7 +2821,7 @@ function crossingPlan(layout, world, river, cellKey) {
  * through it with each one's height at its two edges and in the middle, and
  * where a lane is split, which half each street keeps.
  */
-function solveCrossings({ cells, conflict, through, harmless, river, cellKey, planned }) {
+function* solveCrossings({ cells, conflict, through, harmless, river, cellKey, planned }) {
   const cellSet = new Set(cells);
   const streets = new Map();
   for (const k of cells) for (const e of conflict.get(k)) if (!streets.has(e.link)) streets.set(e.link, e);
@@ -2984,19 +2986,38 @@ function solveCrossings({ cells, conflict, through, harmless, river, cellKey, pl
   };
   const free = vars.map((_, v) => v).filter((v) => !fixed.has(v));
   let best = null; let bestCost = Infinity; let tries = 0;
-  const go = (i) => {
-    if (tries++ > 400000 || !ok()) return;
-    if (i === free.length) {
-      const cost = stairs() + splitCount() + STACK_COST * stacked();
-      if (cost >= bestCost) return;
-      const half = halvesOf();
-      if (half) { bestCost = cost; best = { val: val.slice(), half }; }
-      return;
+  // Iterative search in the same [0, 1] order as recursive backtracking, so it
+  // yields every few thousand tries and a title click during boot cancels fast.
+  const state = new Int8Array(free.length + 1);
+  let depth = 0;
+  while (depth >= 0) {
+    const s = state[depth];
+    if (s === 0) {
+      if (tries++ > 400000 || !ok()) { depth--; continue; }
+      if ((tries & 4095) === 0) yield 0;
+      if (depth === free.length) {
+        const cost = stairs() + splitCount() + STACK_COST * stacked();
+        if (cost < bestCost) {
+          const half = halvesOf();
+          if (half) { bestCost = cost; best = { val: val.slice(), half }; }
+        }
+        depth--;
+        continue;
+      }
+      val[free[depth]] = 0;
+      state[depth] = 1;
+      state[depth + 1] = 0;
+      depth++;
+    } else if (s === 1) {
+      val[free[depth]] = 1;
+      state[depth] = 2;
+      state[depth + 1] = 0;
+      depth++;
+    } else {
+      val[free[depth]] = -1;
+      depth--;
     }
-    for (const x of [0, 1]) { val[free[i]] = x; go(i + 1); }
-    val[free[i]] = -1;
-  };
-  go(0);
+  }
   if (!best) return null;
   // Per cell: the streets through it and their heights.
   const out = new Map();
@@ -4129,6 +4150,7 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
   const vista = options.vista || null;
   const group = new THREE.Group();
   group.name = 'world';
+  if (options.onGroup) options.onGroup(group);
   const batcher = new Batcher(materials);
   markFrost(world);
   batcher.frost = frostCells(layout);
@@ -4230,6 +4252,7 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
   // The Shire's rolling ground (relief.js): what is filed on it rides up with it.
   // `?hills=off` leaves the ground flat everywhere, to see what the hills change.
   const relief = vista || options.hills === false ? null : buildRelief(layout, { openAir: isOpenAir });
+  if (relief) yield 0.001;
   batcher.relief = relief;
   // The Dump's heaps and ruts (relief.js `dumpLumps`), over its floor.
   const dumpCell = vista || options.hills === false ? null : findDump(layout, isOpenAir);
@@ -4297,7 +4320,7 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
   const river = riverPlan(layout, sunkRivers(world, layout), cellKey);
   const sunkRects = [];
   // ...and the crossings carried one street over the other (`buildCrossings`).
-  const carried = crossingPlan(layout, world, river, cellKey);
+  const carried = yield* within(0.001, 0.002, crossingPlan(layout, world, river, cellKey));
   const builtApart = { has: (k) => river.has(k) || carried.has(k) };
   // ...and the fences round ground the mud joins only by a shut door or past a guard (`fencePlan`).
   const fences = fencePlan({ layout, cellKey, apart: builtApart, parted: carried, grand: (room, dir) => !!grandGateFor(room, dir, instances) });
@@ -4404,7 +4427,7 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
     const keep = winterBox ? [...groundHoles, winterBox] : groundHoles;
     for (const r of rectsAround({ x0: gx0, x1: gx1, z0: gz0, z1: gz1 }, [...keep, hillBox])) addPlatform(r.x0, r.x1, r.z0, r.z1, groundY);
     for (const r of rectsAround(hillBox, keep)) addPlatform(r.x0, r.x1, r.z0, r.z1, groundY);
-    buildReliefGround({ batcher, relief, y: groundY, holes: keep });
+    yield* within(0.002, 0.016, buildReliefGround({ batcher, relief, y: groundY, holes: keep }));
   }
   // ...and something for it to end against, out where the fog is thick enough
   // to do the work.
@@ -5934,10 +5957,10 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
     for (const c of link.path) streetCells.push({ level: link.from.level, x: c.x, z: c.z });
   }
   buildPartyWalls({ batcher, frontage, addCollider, layout, rooms, streetCells });
-  const lanes = buildLanes({
+  const lanes = yield* within(0.228, 0.231, buildLanes({
     batcher, instances, layout, world, rooms, frontage, lifts, reserved, mountain, cellKey, chunkOf, worldOf,
     decor, lights, addCollider, streetClutter, pathWalls: edges.pathWalls, rowJobs,
-  });
+  }));
   buildAvenues({ layout, rooms, decor, addCollider, worldOf });
 
   // --- the graveyard's railings --------------------------------------------
@@ -6199,10 +6222,14 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
 
 /** A sub-step's own 0..1 progress, as a stretch [a, b] of its caller's. */
 function* within(a, b, steps) {
-  for (;;) {
-    const { value, done } = steps.next();
-    if (done) return value;
-    yield a + (b - a) * value;
+  try {
+    for (;;) {
+      const { value, done } = steps.next();
+      if (done) return value;
+      yield a + (b - a) * value;
+    }
+  } finally {
+    steps.return?.();
   }
 }
 
@@ -6222,19 +6249,25 @@ const SLICE_MS = 100;
  * build reads changes in between, so what is built is the same as in one go.
  */
 export function buildScene(world, layout, materials, assets = null, onProgress = null, options = {}) {
-  return inSlices(raise(world, layout, materials, assets, options), onProgress);
+  return inSlices(raise(world, layout, materials, assets, options), onProgress, options.cancelled || null);
 }
 
 /** Run a generator of 0..1 fractions to its return value, awaiting `onProgress` every `SLICE_MS`. */
-export async function inSlices(steps, onProgress) {
+export async function inSlices(steps, onProgress, cancelled = null) {
   let since = performance.now();
-  for (;;) {
-    const { value, done } = steps.next();
-    if (done) return value;
-    if (onProgress && performance.now() - since >= SLICE_MS) {
-      await onProgress(value);
-      since = performance.now();
+  try {
+    for (;;) {
+      if (cancelled && cancelled()) return null;
+      const { value, done } = steps.next();
+      if (done) return value;
+      if (onProgress && performance.now() - since >= SLICE_MS) {
+        await onProgress(value);
+        if (cancelled && cancelled()) return null;
+        since = performance.now();
+      }
     }
+  } finally {
+    steps.return?.();
   }
 }
 
@@ -8520,7 +8553,7 @@ const LANE_PROPS = [
  * its mouths), where the town wall runs, on the temple's mound, or in the
  * Shire, the desert, the bog or the neighbourhood, which have their own.
  */
-function buildLanes({ batcher, instances, layout, world, rooms, frontage, lifts, reserved, mountain, cellKey, chunkOf, worldOf, decor, lights, addCollider, streetClutter, pathWalls, rowJobs = [] }) {
+function* buildLanes({ batcher, instances, layout, world, rooms, frontage, lifts, reserved, mountain, cellKey, chunkOf, worldOf, decor, lights, addCollider, streetClutter, pathWalls, rowJobs = [] }) {
   // Every way out of every routed cell, over all the passages that share it.
   const cells = new Map();
   for (const link of layout.links) {
@@ -8611,7 +8644,9 @@ function buildLanes({ batcher, instances, layout, world, rooms, frontage, lifts,
   }
   const plan = planStreets(straight, cellKey);
   tally.plan = plan;
+  let rrDone = 0;
   for (const [key, jobs] of roomRows) {
+    yield 0.3 * (rrDone++ / Math.max(1, roomRows.size));
     const rows = [];
     for (const job of jobs) {
       const face = plannedFace(plan, key, job.dir);
@@ -8626,7 +8661,9 @@ function buildLanes({ batcher, instances, layout, world, rooms, frontage, lifts,
     }
   }
 
+  let svDone = 0;
   for (const { k, level, x, z, dirs, nearSquare, shut } of survey) {
+    yield 0.3 + 0.7 * (svDone++ / Math.max(1, survey.length));
     const pos = worldOf({ level, x, z });
     const chunk = chunkOf({ level, x, z });
     const cell = { level, x, z };

@@ -58,7 +58,7 @@ const ease = (u) => u * u * (3 - 2 * u);
  * game-ui.js and link-ui.js add to it, and stopImmediatePropagation keeps
  * those from running until the world they act on exists.
  */
-export function holdTitle({ loading }) {
+export function holdTitle({ loading, onStart = null }) {
   const $ = (id) => {
     const node = document.getElementById(id);
     if (!node) throw new Error(`title: index.html has no #${id}`);
@@ -66,21 +66,24 @@ export function holdTitle({ loading }) {
   };
   let ready = false;
   let start = null;
+  let choice = null;
   let picked = null;
-  const hold = (node, type, replay) => node.addEventListener(type, (event) => {
+  const hold = (node, id, type, replay) => node.addEventListener(type, (event) => {
     if (ready) return;
     event.preventDefault();
     event.stopImmediatePropagation();
     if (start) return;
+    choice = id;
     start = replay;
     loading.classList.remove('on-title');
+    if (onStart) onStart(choice);
   }, true);
   for (const id of ['enter', 'enter-town', 'continue', 'connect-alone']) {
     const button = $(id);
-    hold(button, 'click', () => button.click());
+    hold(button, id, 'click', () => button.click());
   }
   const form = $('connect');
-  hold(form, 'submit', () => form.requestSubmit());
+  hold(form, 'connect', 'submit', () => form.requestSubmit());
   const pick = $('class-pick');
   pick.addEventListener('click', (event) => {
     const button = !ready && event.target.closest('button[data-class]');
@@ -90,6 +93,7 @@ export function holdTitle({ loading }) {
     for (const b of pick.querySelectorAll('button')) b.classList.toggle('on', b === button);
   }, true);
   return {
+    get choice() { return choice; },
     release() {
       ready = true;
       if (picked) picked.click();

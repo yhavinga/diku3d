@@ -6,8 +6,26 @@ are promoted from, with the measurements that settled each one. Add to the
 top, date the section, keep the numbers: a finding without its measurement
 is an opinion.
 
-## 2026-12-24 — Arena shadow-frustum sun leak; bunting instead of festoons
+## 2026-12-24 — Early title-click zone cancel; Arena shadow-frustum sun leak; bunting instead of festoons
 
+- **Clicking "enter the mud school" during boot waited for all 624 rooms of
+  Midgaard to finish building, then tore them down and rebuilt Mud School.**
+  `holdTitle` now exposes `.choice` + `onStart`, `inSlices` (`buildScene` /
+  `populate`) and `precompile` take a `cancelled` predicate, and `boot()`
+  loops on `wantedZone()`: an early click on `#enter`, `#connect-alone`, or
+  `#continue` (for a save outside Midgaard) aborts the Midgaard build on the
+  next slice, disposes any partial group via `disposeZoneGraph`, and raises
+  the target zone directly (skipping the title reel and `crossTo`).
+  Profiling the cancel latency caught two synchronous blocks that froze the
+  main thread before the first slice: `solveCrossings` ran up to 400k
+  backtracking tries without yielding (~3.3 s on home), `buildLanes` ran
+  ~0.95 s without yielding, `buildReliefGround` ran across 980×928 m without
+  yielding, and `relief.range` sampled at 1.5 m across the unclipped 2600 m
+  ground plane. Making `crossingPlan`/`solveCrossings` (iterative DFS yielding
+  every 4,096 tries, identical order), `buildReliefGround` and `buildLanes`
+  generators and clamping `relief.range` to the bilinear grid brought mid-build
+  abort latency from 3,899 ms down to **11–16 ms**, and total click-to-playable
+  Mud School time to **~1.1 s** (vs 14.8 s full Midgaard boot + crossing).
 - **The 115 m Arena outgrew the sun's shadow frustum.** `quality.js` spans
   34/38/44 m around the player (`shadowAnchor`, snapped to 6 m), and `low` has
   no shadow map at all: outside that square Three.js's `getShadow()` returns

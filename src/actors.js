@@ -4006,12 +4006,13 @@ export function plantTrees(trees, instances, model) {
 }
 
 export function populate(world, layout, built, options = {}, onProgress = null) {
-  return inSlices(peopleOf(world, layout, built, options), onProgress);
+  return inSlices(peopleOf(world, layout, built, options), onProgress, options.cancelled || null);
 }
 
 function* peopleOf(world, layout, built, options = {}) {
   const group = new THREE.Group();
   group.name = 'actors';
+  if (options.onGroup) options.onGroup(group);
   // Modelled props are used where they exist and quietly skipped where they
   // don't, so the library can be finished asset by asset.
   const assets = options.assets || null;

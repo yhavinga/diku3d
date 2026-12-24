@@ -944,7 +944,13 @@ choose.
   refused. The rooms' `up` exits are knotted ropes to ceiling hatches.
   The title offers a saved game first, then a new one in the school
   (`#enter`) or at the Temple of Midgaard (`#enter-town`, which title.js
-  holds like the others).
+  holds like the others). Clicking `#enter`, `#connect-alone`, or `#continue`
+  (when saved outside Midgaard) during boot cancels Midgaard's `buildScene` /
+  `populate` / `precompile` on the next slice (`inSlices(..., cancelled)`),
+  disposes any partial group, and builds the target zone directly without
+  running `crossTo` or the title reel. Keep `crossingPlan`/`solveCrossings`,
+  `buildReliefGround` and `buildLanes` yielding so clicks aren't queued behind
+  multi-second synchronous work.
 - **Enclosed zones take no direct sun (`built.sunlit`).** A zone with no
   open-air or roofless-ruin room (`school`, `drow`, `mobfact`, `limbo`) cannot
   rely on the ±34–44 m shadow map frustum to block the sun: a 115 m hall leaks

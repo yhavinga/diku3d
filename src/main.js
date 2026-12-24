@@ -794,8 +794,11 @@ async function boot() {
   }
   const areaUrl = areaDirectory();
   // The title is up from the first paint (index.html) and the world is built
-  // behind it; a way in taken before it is finished waits for it (title.js).
-  const titleHold = holdTitle({ loading: dom.loading });
+  // behind it; a way in taken before it is finished waits for it (title.js),
+  // and if it wants another zone (e.g. Mud School, or a save outside Midgaard)
+  // we stop raising Midgaard on the next slice and build that zone instead.
+  let onTitleStart = null;
+  const titleHold = holdTitle({ loading: dom.loading, onStart: (choice) => onTitleStart?.(choice) });
   // The saved character back, from the title screen (the class question
   // itself is game-ui.js's #class-pick). Continuing replaces whatever was picked.
   const continueButton = document.getElementById('continue');
@@ -865,9 +868,22 @@ async function boot() {
     if (!views.has(z.id)) views.set(z.id, zoneWorld(world, z));
     return views.get(z.id);
   };
-  // The zone the start room is in -- the home zone unless `?room=` says
-  // otherwise. A saved character elsewhere crosses there from the title.
-  let zone = plan.zoneOf(START_VNUM) || plan.home;
+  // Where a title click made during boot wants to start: null until clicked
+  // (or when `?room=` pins the start room).
+  const wantedVnum = () => {
+    if (params.get('room')) return null;
+    if (titleHold.choice === 'enter' || titleHold.choice === 'connect-alone') return ROOM_VNUM_SCHOOL;
+    if (titleHold.choice === 'enter-town') return HOME_START;
+    if (titleHold.choice === 'continue' && saved?.room != null) return saved.room;
+    return null;
+  };
+  const wantedZone = () => {
+    const v = wantedVnum();
+    return v !== null ? (plan.zoneOf(v) || null) : null;
+  };
+  // The zone the start room is in -- the home zone unless `?room=` or an early
+  // title click already picked another zone.
+  let zone = wantedZone() || plan.zoneOf(START_VNUM) || plan.home;
   await progress(0.01, 'laying out the streets', `${world.rooms.size} rooms in ${files.length} areas`);
   let layout = layoutOf(zone);
   // The neighbouring zones past the crossings (vista.js): built once the
@@ -903,15 +919,54 @@ async function boot() {
   }
   vistas.use({ materials, assets });
 
-  const raising = `${layout.cells.size} rooms of ${zone.name || 'the town'}`;
-  await progress(bar.raise[0], 'raising the town', raising);
-  let built = await buildScene(viewOf(zone), layout, materials, assets,
-    (fraction) => progress(along(bar.raise, fraction), null, raising), { clear: vistas.cellsOf(sites), hills: params.get('hills') !== 'off', sb: params.get('sb') !== 'off' });
+  const keepShared = () => collectResources([materials, assets]);
+  let buildingZone = false;
+  onTitleStart = () => {
+    const next = wantedZone();
+    if (buildingZone && next && next !== zone) {
+      dom.loadingText.textContent = `raising ${next.name || 'the town'}`;
+      dom.loadingDetail.textContent = '';
+    }
+  };
+  let built = null;
+  let actors = null;
+  for (;;) {
+    const next = wantedZone();
+    if (next && next !== zone) {
+      zone = next;
+      layout = layoutOf(zone);
+      sites = planVistas(zone, layout);
+    }
+    const switched = () => { const w = wantedZone(); return !!w && w !== zone; };
+    buildingZone = true;
+    const raising = `${layout.cells.size} rooms of ${zone.name || 'the town'}`;
+    await progress(bar.raise[0], `raising ${zone.name || 'the town'}`, raising);
+    let partialBuilt = null;
+    built = await buildScene(viewOf(zone), layout, materials, assets,
+      (fraction) => progress(along(bar.raise, fraction), null, raising),
+      {
+        clear: vistas.cellsOf(sites), hills: params.get('hills') !== 'off', sb: params.get('sb') !== 'off',
+        cancelled: switched, onGroup: (g) => { partialBuilt = g; },
+      });
+    if (!built) {
+      disposeZoneGraph([partialBuilt], keepShared());
+      continue;
+    }
 
-  const peopling = 'mobiles, their clothes and what they carry';
-  await progress(bar.people[0], 'peopling the rooms', peopling);
-  let actors = await populate(viewOf(zone), layout, built, { materials, assets },
-    (fraction) => progress(along(bar.people, fraction), null, peopling));
+    const peopling = 'mobiles, their clothes and what they carry';
+    await progress(bar.people[0], 'peopling the rooms', peopling);
+    let partialActors = null;
+    actors = await populate(viewOf(zone), layout, built,
+      { materials, assets, cancelled: switched, onGroup: (g) => { partialActors = g; } },
+      (fraction) => progress(along(bar.people, fraction), null, peopling));
+    if (!actors) {
+      disposeZoneGraph([built.group, partialActors], keepShared());
+      built = null;
+      continue;
+    }
+    buildingZone = false;
+    break;
+  }
 
   // ---------------------------------------------------------------- scene --
 
@@ -1177,8 +1232,11 @@ async function boot() {
     heldLight.intensity = /lantern|lamp/.test(light.name) ? 4.2 : 5.5;
   }
 
+  const startVnum = wantedVnum() ?? START_VNUM;
   const startZone = zone;
-  const startCell = layout.cells.get(START_VNUM) || layout.start;
+  const wantedCell = layout.cells.get(startVnum);
+  const startCell = (wantedCell && !built.rooms.get(wantedCell.vnum)?.unbuilt)
+    ? wantedCell : (layout.cells.get(START_VNUM) || layout.start);
   const startInfo = built.rooms.get(startCell.vnum);
   // Facing the way out into the open air if there is one: the temple's
   // first exit is north, into the inner hall, and a new player's first frame
@@ -2383,10 +2441,13 @@ async function boot() {
       else if (alone && !params.get('room')) {
         schoolKit(game.state, world);
         // Or, for someone who has been before, at the Temple of Midgaard -- the
-        // mud's own recall point, where the school's way out leads anyway. The
-        // home zone is built behind the title, standing there already.
-        if (town) { if (zone !== plan.zoneOf(HOME_START)) crossTo(HOME_START, { yaw: arrivalYaw(world, plan, HOME_START, null), why: 'new' }); }
-        else crossTo(ROOM_VNUM_SCHOOL, { yaw: arrivalYaw(world, plan, ROOM_VNUM_SCHOOL, null), why: 'new' });
+        // mud's own recall point, where the school's way out leads anyway.
+        const dest = town ? HOME_START : ROOM_VNUM_SCHOOL;
+        if (zone !== plan.zoneOf(dest)) crossTo(dest, { yaw: arrivalYaw(world, plan, dest, null), why: 'new' });
+        else if (dest !== startCell.vnum) {
+          const info = built.rooms.get(dest);
+          if (info) player.spawn(info.center.x, info.center.y, info.center.z, arrivalYaw(world, plan, dest, null));
+        }
       }
     }
     audio.start();
@@ -3169,7 +3230,7 @@ async function boot() {
    * the cards, the doors. Programs already made are found in three's cache,
    * so a zone seen before costs only the walk over its scene.
    */
-  async function precompile(onProgress = () => {}) {
+  async function precompile(onProgress = () => {}, cancelled = null) {
     const hidden = [];
     scene.traverse((o) => {
       // `placements` is a record for nav.js, never drawn.
@@ -3186,10 +3247,12 @@ async function boot() {
     // Once for each step the light pool's count moves in (quality.js).
     try {
       for (const level of lightPool.levels) {
+        if (cancelled && cancelled()) break;
         lightPool.setLevel(level);
         // Again each time: frames drawn while this waits move the target.
         renderer.setRenderTarget(composer.renderTarget1);
         await renderer.compileAsync(scene, camera);
+        if (cancelled && cancelled()) break;
         await onProgress((lightPool.levels.indexOf(level) + 1) / lightPool.levels.length);
       }
     } finally {
@@ -3201,7 +3264,8 @@ async function boot() {
   }
   const compiling = 'every material, once, on your GPU';
   await progress(bar.compile[0], 'compiling shaders', compiling);
-  await precompile((fraction) => progress(along(bar.compile, fraction), null, compiling));
+  await precompile((fraction) => progress(along(bar.compile, fraction), null, compiling),
+    () => { const w = wantedZone(); return !!w && w !== zone; });
 
   await progress(1, 'ready');
   // What the build came to belongs with the frame rate on the stats overlay
@@ -3209,22 +3273,32 @@ async function boot() {
   // rounded because an indexed geometry's triangles are index.count/3 and the
   // sum is taken over position.count/3, so it comes out fractional.
   state.worldStats = describeWorld();
-  // The camera starts moving through the world behind the title card, and
-  // the still that stood in for it fades through the veil's black.
-  titleReel = createTitleReel({
-    camera, built, veil: document.getElementById('title-veil'), viewer: window.diku,
-  });
-  window.diku.title = titleReel;
-  audio.startTitle();
-  document.body.classList.toggle('titling', titleReel.active);
-  const still = document.getElementById('title-still');
-  still.addEventListener('transitionend', () => still.remove(), { once: true });
-  still.classList.add('gone');
-  frame();
-  mountVistas();
-  // Before the loading screen goes: a way in that was held takes the title
-  // down first, and the world is what is under it.
-  titleHold.release();
+  // If the user already clicked a direct way into the game during boot, skip
+  // filming the title reel and go straight into the world (or crossing).
+  const enteringNow = !!titleHold.choice && titleHold.choice !== 'connect';
+  if (!enteringNow) {
+    // The camera starts moving through the world behind the title card, and
+    // the still that stood in for it fades through the veil's black.
+    titleReel = createTitleReel({
+      camera, built, veil: document.getElementById('title-veil'), viewer: window.diku,
+    });
+    window.diku.title = titleReel;
+    audio.startTitle();
+    document.body.classList.toggle('titling', titleReel.active);
+    const still = document.getElementById('title-still');
+    still.addEventListener('transitionend', () => still.remove(), { once: true });
+    still.classList.add('gone');
+    frame();
+    mountVistas();
+    // Before the loading screen goes: a way in that was held takes the title
+    // down first, and the world is what is under it.
+    titleHold.release();
+  } else {
+    document.getElementById('title-still')?.remove();
+    titleHold.release();
+    frame();
+    if (!state.crossing) mountVistas();
+  }
   dom.loading.classList.add('hidden');
 }
 
