@@ -4016,10 +4016,17 @@ function* peopleOf(world, layout, built, options = {}) {
   // don't, so the library can be finished asset by asset.
   const assets = options.assets || null;
   // A prop in a room is lit as the room is (see `indoorGeometry` in assets.js).
+  const inHallAt = (x, y, z) => {
+    const h = built.hall;
+    return !!h && y >= h.level * LEVEL_H - 0.5 && y <= h.level * LEVEL_H + h.H
+      && x >= h.x0 && x <= h.x1 && z >= h.z0 && z <= h.z1;
+  };
   const instances = assets ? new InstanceBatch(assets, {
     // By the walls, not the mud's INDOORS flag: that means "no sky" and is on
     // forty-odd of Haon Dor's forest rooms, whose trees are out of doors.
-    indoorAt: (x, y, z) => { const info = roomInfoAt(x, y, z); return info?.openAir === false && !isBuriedRoom(info); },
+    // The Arena's column cells have no room or passage of their own, so fall
+    // back to `built.hall` or their iron torch sconces mirror blue sky.
+    indoorAt: (x, y, z) => { const info = roomInfoAt(x, y, z); return info ? info.openAir === false && !isBuriedRoom(info) : inHallAt(x, y, z); },
   }) : null;
   // The rooms' furniture is batched apart from the street's props and never
   // instanced (see the end of `populate`).
@@ -4047,7 +4054,7 @@ function* peopleOf(world, layout, built, options = {}) {
   };
   const buriedAt = (x, y, z) => isBuriedRoom(roomInfoAt(x, y, z));
   // As the props' batch says it (`indoorAt` above): by the walls, not the mud's flag.
-  const walledAt = (x, y, z) => { const info = roomInfoAt(x, y, z); return info?.openAir === false && !isBuriedRoom(info); };
+  const walledAt = (x, y, z) => { const info = roomInfoAt(x, y, z); return info ? info.openAir === false && !isBuriedRoom(info) : inHallAt(x, y, z); };
   const chunkAt = (chunk, x, y, z) => (buriedAt(x, y, z) ? `${chunk}${BURIED_MARK}` : chunk);
 
   const trees = [];

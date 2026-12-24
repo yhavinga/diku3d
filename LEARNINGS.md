@@ -6,8 +6,24 @@ are promoted from, with the measurements that settled each one. Add to the
 top, date the section, keep the numbers: a finding without its measurement
 is an opinion.
 
-## 2026-12-24 — Bunting instead of festoons
+## 2026-12-24 — Arena shadow-frustum sun leak; bunting instead of festoons
 
+- **The 115 m Arena outgrew the sun's shadow frustum.** `quality.js` spans
+  34/38/44 m around the player (`shadowAnchor`, snapped to 6 m), and `low` has
+  no shadow map at all: outside that square Three.js's `getShadow()` returns
+  1.0, so at clear noon the outer strip of Arena sand blazed in direct sun
+  (`#3742` corner 14.72% of the frame lit up to +153 luma; on `low`, 100% of
+  the floor read RGB 228,216,192 against 112,98,75), and the shadowed square
+  walked with the player. Four zones have zero open-air or roofless-ruin rooms
+  (`school`, `drow`, `mobfact`, `limbo`); `build.js` now flags `built.sunlit`
+  and `main.js` zeroes `sun.intensity`, light shafts, figure cast-sun smears
+  and shadow redraws when `!built.sunlit` (verified across `low`/`medium`/
+  `high`/`max`: floor holds 100-113 near / 87 far on all four, and recalling
+  to Midgaard restores `sunlit: true`, `sunIntensity: 22` and live shadows).
+  Also fixed two `aIndoor` misses in the hall: `buildHall`'s `flushToBatcher`
+  needed `{ indoor: true }` for bunting/benches/notice board, and `actors.js`
+  `indoorAt`/`walledAt` fell back to `built.hall` so the 64 iron torch sconces
+  on the Arena's odd-odd column cells stopped mirroring blue sky.
 - **The storybook festoons were anachronistic** (the user's eye, not a
   check): glowing jars of coloured glass on a wire read as fairy lights.
   Replaced by `sbBunting`, cloth pennants in storybook's own stall-cloth dyes

@@ -945,6 +945,16 @@ choose.
   The title offers a saved game first, then a new one in the school
   (`#enter`) or at the Temple of Midgaard (`#enter-town`, which title.js
   holds like the others).
+- **Enclosed zones take no direct sun (`built.sunlit`).** A zone with no
+  open-air or roofless-ruin room (`school`, `drow`, `mobfact`, `limbo`) cannot
+  rely on the ±34–44 m shadow map frustum to block the sun: a 115 m hall leaks
+  direct sunlight onto every floor outside that moving square (and everywhere
+  on `low`). `main.js` zeroes `sun.intensity`, shafts, figure cast-sun smears
+  and shadow updates when `built.sunlit === false`. Do not suppress sun on
+  `vIndoor` outside the frustum globally — `INDOOR_ASSETS` (`wall_solid`,
+  `temple_wall_solid`, roofs) carry `aIndoor = 1` on their exterior faces too.
+  In `actors.js`, `indoorAt`/`walledAt` fall back to `built.hall` for the
+  Arena's odd-odd column cells, which have no room or passage of their own.
 - **No storybook festoons.** Strings of coloured glass jars are a later
   century's fairground; lines hung across lanes, over a market's masts and in
   the arena are cloth pennants (`sbBunting`) in the dyes of the time --

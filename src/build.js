@@ -4416,6 +4416,10 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
   // The Mud School's Arena as one hall (shells.js `isHallRoom`, `buildHall`).
   const hall = hallOf(layout);
   hallNow = hall;
+  // Whether any built room in this zone opens to the sky (open-air or roofless
+  // ruin). A fully enclosed zone (Mud School, Drow, Mob Factory) gets no direct
+  // sun in main.js, so its light cannot leak past the shadow frustum's edge.
+  let sunlit = false;
 
   let roomsDone = 0;
   for (const cell of layout.order) {
@@ -4514,6 +4518,7 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
       });
       continue;
     }
+    if (openAir || ruin) sunlit = true;
 
     // Where you arrive is the room's centre -- unless a stair goes down through
     // it, in which case the centre is over the opening and every arrival fell
@@ -6189,7 +6194,7 @@ export function* raise(world, layout, materials, assets = null, options = {}) {
     if (home) home.center.y += lumpAt(home.center.x, home.center.z);
   }
   const thresholds = buildThresholds(veils, zones);
-  return { group, colliders, platforms, lights, portals, hatchPortals, doors, rooms, decor, mist, horizon, stats, zones, grass, thresholds, crossings, relief, lumps };
+  return { group, colliders, platforms, lights, portals, hatchPortals, doors, rooms, decor, mist, horizon, stats, zones, grass, thresholds, crossings, relief, lumps, hall, sunlit };
 }
 
 /** A sub-step's own 0..1 progress, as a stretch [a, b] of its caller's. */
@@ -11060,7 +11065,7 @@ function buildHall({ hall, layout, batcher, chunkOf, addCollider, addPlatform, d
         }
       }
     }
-    flushToBatcher(world, batcher, chunk);
+    flushToBatcher(world, batcher, chunk, { indoor: true });
     world.clearRecords();
   }
   // The ceiling over the lot, and beams on the column lines both ways.

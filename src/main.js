@@ -1419,9 +1419,14 @@ async function boot() {
     skyRange.setFloor(preset.skyFloor ?? 0x000000, preset.skyFloorGain ?? 0);
     skyRange.setCloud(...preset.cloud);
     skyRange.setBroad(preset.skyBroad ?? 60);
+    // A zone with no open sky anywhere (Mud School, Drow, Mob Factory) has no
+    // direct sun either: relying on the +-34..44 m shadow map frustum let the
+    // noon sun shine straight through the 115 m Arena's roof outside that
+    // square (and everywhere on `low`, where shadows are off).
+    const hasSun = built?.sunlit !== false;
     sun.position.copy(lightPosition).multiplyScalar(120);
     sun.color.setHex(preset.sun);
-    sun.intensity = preset.sunIntensity;
+    sun.intensity = hasSun ? preset.sunIntensity : 0;
     // Not `preset.sky`: that colour is also the water's mirror, and at noon the
     // hemisphere has a job the water has not -- see the note on TIMES.noon.
     hemi.color.setHex(preset.hemiSky ?? preset.sky);
@@ -1472,11 +1477,11 @@ async function boot() {
     stars.material.opacity = preset.stars;
     stars.visible = preset.stars > 0;
     shaftTint.setHex(preset.shaftTint);
-    state.shaftGain = preset.shafts;
+    state.shaftGain = hasSun ? preset.shafts : 0;
     // Figures are kept out of the shadow map, so their contact shadows are
     // placed by hand and have to be told where the light is coming from.
     // Moonlight casts a shadow too, only a faint one.
-    actors.setSun(lightPosition, moon ? moon[0] : preset.elevation, (moon ? 0.35 : 1) * (preset.sunFraction ?? 1));
+    actors.setSun(lightPosition, moon ? moon[0] : preset.elevation, hasSun ? (moon ? 0.35 : 1) * (preset.sunFraction ?? 1) : 0);
     // The water mirrors the hour's sky -- preset.sky, not haze: noon's sky is
     // within 4/255 of what the shader always assumed, so clear noon holds
     // still, while overcast pales it and night stops it glowing (the sheet
@@ -2630,17 +2635,19 @@ async function boot() {
     // The sun follows so its shadow map always covers where you are, but it is
     // snapped to a grid: the map is only redrawn every few metres of walking
     // instead of every frame, which also stops the shadow edges crawling.
-    const snap = 6;
-    player.body.eye(bodyEye);
-    const anchorX = Math.round(bodyEye.x / snap) * snap;
-    const anchorY = Math.round(bodyEye.y / snap) * snap;
-    const anchorZ = Math.round(bodyEye.z / snap) * snap;
-    if (anchorX !== shadowAnchor.x || anchorY !== shadowAnchor.y || anchorZ !== shadowAnchor.z) {
-      shadowAnchor.set(anchorX, anchorY, anchorZ);
-      sun.target.position.copy(shadowAnchor);
-      sun.position.copy(shadowAnchor).addScaledVector(sunDirection, 120);
-      sun.target.updateMatrixWorld();
-      renderer.shadowMap.needsUpdate = true;
+    if (built.sunlit !== false) {
+      const snap = 6;
+      player.body.eye(bodyEye);
+      const anchorX = Math.round(bodyEye.x / snap) * snap;
+      const anchorY = Math.round(bodyEye.y / snap) * snap;
+      const anchorZ = Math.round(bodyEye.z / snap) * snap;
+      if (anchorX !== shadowAnchor.x || anchorY !== shadowAnchor.y || anchorZ !== shadowAnchor.z) {
+        shadowAnchor.set(anchorX, anchorY, anchorZ);
+        sun.target.position.copy(shadowAnchor);
+        sun.position.copy(shadowAnchor).addScaledVector(sunDirection, 120);
+        sun.target.updateMatrixWorld();
+        renderer.shadowMap.needsUpdate = true;
+      }
     }
 
     // God rays are aimed from where the sun ends up on screen, so this has to
