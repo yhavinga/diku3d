@@ -2405,3 +2405,40 @@ export function sbMillRace({ batcher, chunk, origin, normal, y }) {
   world.clearRecords();
   return { hubY: y + hubY, waterY: y - water };
 }
+
+
+// =========================================================================
+// 11. BUNTING: PENNANTS ON A LINE, IN THE DYES OF THE TIME
+// =========================================================================
+
+/**
+ * The dyes a town had (storybook props.js CLOTHS): madder red, woad blue,
+ * weld yellow, and undyed linen between them -- so a line reads as cloth
+ * and colour, not a fairground. Muted on purpose.
+ */
+const BUNTING = [0xa8483a, 0xe2d6bc, 0x486a8c, 0xe2d6bc, 0xc9a43c, 0xe2d6bc];
+
+/**
+ * A line of cloth pennants from `a` to `b` ([x, y, z] in the world), sagging
+ * `sag` of its length at the middle: a hemp line with a triangle every
+ * `every` metres, hanging from it, seen from either side. Replaces the
+ * storybook festoon of coloured glass jars, which is a later century's.
+ */
+export function sbBunting(world, a, b, { every = 0.62, sag = 0.04, seed = 0 } = {}) {
+  const { geo } = world;
+  const len = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+  const n = Math.max(2, Math.round(len / every));
+  const at = (t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - sag * len * 4 * t * (1 - t), a[2] + (b[2] - a[2]) * t];
+  const line = [];
+  for (let i = 0; i <= n; i++) line.push(at(i / n));
+  geo.tube(line, 0.011, { mat: 'paint', color: 0x5a4a36, sides: 3, caps: false });
+  const half = Math.min(0.17, (len / n) * 0.36);
+  for (let i = 0; i < n; i++) {
+    const t0 = (i + 0.5) / n - half / len; const t1 = (i + 0.5) / n + half / len;
+    const p = at(t0); const q = at(t1); const m = at((i + 0.5) / n);
+    const tip = [m[0], m[1] - 0.36 - 0.04 * ((i + seed) % 2), m[2]];
+    const color = BUNTING[(i + seed) % BUNTING.length];
+    geo.mesh([p, q, tip], [[0, 1, 2], [0, 2, 1]], { mat: 'cloth', color, smooth: 0, wobble: 0 });
+  }
+  return n;
+}

@@ -935,7 +935,7 @@ choose.
   windows and props, their floors (sand) run to the cell edge, the corridors
   between them are floor only, and `buildHall` lays the rest -- sand, columns
   with torches, the outer wall with banners, benches and practice dummies,
-  iron chandeliers and storybook festoons at `HALL_BAND`, a beamed ceiling at
+  iron chandeliers at `HALL_BAND` and one ring of bunting, a beamed ceiling at
   `HALL_H` 13.6 m. #3760, one level up over the north wall, stands inside it
   as a loge on two columns, its roof left off (`underHall`); the rope under
   it ends at its floor. The layout still
@@ -945,6 +945,11 @@ choose.
   The title offers a saved game first, then a new one in the school
   (`#enter`) or at the Temple of Midgaard (`#enter-town`, which title.js
   holds like the others).
+- **No storybook festoons.** Strings of coloured glass jars are a later
+  century's fairground; lines hung across lanes, over a market's masts and in
+  the arena are cloth pennants (`sbBunting`) in the dyes of the time --
+  madder, woad, weld, undyed linen between -- and few of them: one lane in
+  nine, masts on market squares only, one ring in the arena.
 - **Storybook kit (`src/sb/`, `src/sbglass.js`, `src/sbmidgaard.js`)**:
   gated to the storybook towns -- `SB_TOWNS` in build.js, Midgaard and New
   Ofcol (`ofcol.are` + `ofcol2.are`) -- through `sbTown(room)` and

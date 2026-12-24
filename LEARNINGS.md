@@ -6,6 +6,16 @@ are promoted from, with the measurements that settled each one. Add to the
 top, date the section, keep the numbers: a finding without its measurement
 is an opinion.
 
+## 2026-12-24 — Bunting instead of festoons
+
+- **The storybook festoons were anachronistic** (the user's eye, not a
+  check): glowing jars of coloured glass on a wire read as fairy lights.
+  Replaced by `sbBunting`, cloth pennants in storybook's own stall-cloth dyes
+  (props.js CLOTHS: madder 0xa8483a, woad 0x486a8c, weld 0xc9a43c, linen
+  0xe2d6bc), every other one undyed so a line is not a rainbow; and thinned:
+  lane lines 0.40-0.51 of the hash instead of 0.40-0.68, square masts only in
+  markets and no diagonals, the arena's 24 strings down to a ring of four.
+
 ## 2026-12-20 — The Mud School's Arena as one hall; the title's new-game choice
 
 - **"Ceilings can barely be seen in this huge Arena" was 25 small stone

@@ -32,7 +32,7 @@ import { MURAL_REGIONS, faceRegion, bloodRegion } from './textures.js';
 import { SbWorld } from './sb/shim.js';
 import { house as sbHouse } from './sb/house.js';
 import { flushToBatcher } from './sb/bridge.js';
-import { stall as sbStall, festoon as sbFestoonLine, festoonMast as sbFestoonMast, AWNINGS as SB_AWNINGS, noticeBoard as sbNoticeBoard } from './sb/props.js';
+import { stall as sbStall, festoonMast as sbFestoonMast, AWNINGS as SB_AWNINGS, noticeBoard as sbNoticeBoard } from './sb/props.js';
 import { bench as sbBench } from './sb/furniture.js';
 import { boat as sbBoat, mooringPole as sbMooringPole } from './sb/boats.js';
 import { climber as sbClimber } from './sb/flora.js';
@@ -41,7 +41,7 @@ import {
   sbCornerHouse, sbIndoorExterior, sbIndoorInterior, sbWindowPlan, sbTempleCrown, sbAltarRoof,
   sbTownWall, sbWallTower, sbGatehouse, sbMarketClockTower,
   sbStreetLamp, sbWashingAcross, sbSquareExtras, sbDressInterior, sbAlleyExtras,
-  sbCorridorSkin, sbRoomRole, sbUnderArch, sbMillRace, MILL_RACE, MILL_WHEEL,
+  sbCorridorSkin, sbRoomRole, sbUnderArch, sbMillRace, MILL_RACE, MILL_WHEEL, sbBunting,
 } from './sbmidgaard.js';
 /** Panelling in a storybook room stops under the window sills (sbmidgaard.js sbWindowPlan: 0.85 m). */
 const SB_WAINSCOT_H = 0.8;
@@ -8211,10 +8211,11 @@ function sbWorldAt(y) {
 }
 
 /**
- * A festoon across a lane: from an upper floor on one side to the one
- * facing it, as washingLine finds its ends, 4.6-5.6 m up so nobody walks
- * into a lantern. Its jars light themselves one by one as the evening comes
- * on (sbglass.js sbFestoon) and throw no light of their own.
+ * Bunting across a lane: from an upper floor on one side to the one facing
+ * it, as washingLine finds its ends, 4.3-5.6 m up so nobody walks into it --
+ * cloth pennants in madder, woad, weld and linen (sbmidgaard.js `sbBunting`).
+ * It was the storybook's string of coloured glass lanterns, a later
+ * century's fairground; and on one lane in nine, not in four.
  */
 function festoonAcross({ batcher, chunk, pos, rows, seed }) {
   const R = (k) => hash3(Math.round(pos.x), Math.round(pos.z), k, Math.floor(seed * 9973));
@@ -8243,17 +8244,16 @@ function festoonAcross({ batcher, chunk, pos, rows, seed }) {
   const p0 = [ends[0][0] + (dx / L) * 0.12, ends[0][1], ends[0][2] + (dz / L) * 0.12];
   const p1 = [ends[1][0] - (dx / L) * 0.12, ends[1][1] + (R(5) - 0.5) * 0.6, ends[1][2] - (dz / L) * 0.12];
   const world = sbWorldAt(pos.y);
-  sbFestoonLine(world, p0, p1, { sag: 0.05 + R(3) * 0.03, from: 0.15 + R(4) * 0.12, seed: Math.floor(R(6) * 5) });
+  sbBunting(world, p0, p1, { sag: 0.04 + R(3) * 0.03, seed: Math.floor(R(6) * 6) });
   flushToBatcher(world, batcher, chunk);
   world.clearRecords();
   return true;
 }
 
 /**
- * A square of Midgaard's, dressed: a ring of festoons on four masts over its
- * corners, the strings crossing its ways out 5.5 m up; and in a market,
- * storybook stalls in its four quarters, their customers' side to the way
- * through. Nothing goes where something already stands (`colliders`), within
+ * A square of Midgaard's, dressed: in a market, storybook stalls in its four
+ * quarters, their customers' side to the way through, and bunting on four
+ * masts over its corners, the lines crossing its ways out 5.5 m up. Nothing goes where something already stands (`colliders`), within
  * 1.8 m of a way out's line, or near the middle, where a body arrives.
  */
 function dressSquare({ room, cell, pos, batcher, chunk, colliders, addCollider, sides }) {
@@ -8279,9 +8279,9 @@ function dressSquare({ room, cell, pos, batcher, chunk, colliders, addCollider, 
       addCollider(x - 1.45, x + 1.45, z - 0.95, z + 0.95, pos.y, pos.y + 2.4);
     }
   }
-  // The masts, where they find a clear corner, and the strings between them.
+  // The masts, where they find a clear corner, and the lines between them: a market's only.
   const masts = [];
-  for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+  for (const [sx, sz] of (market ? [[-1, -1], [1, -1], [1, 1], [-1, 1]] : [])) {
     const x = pos.x + sx * 5.7; const z = pos.z + sz * 5.7;
     if (!free(x - 0.3, x + 0.3, z - 0.3, z + 0.3)) { masts.push(null); continue; }
     masts.push(sbFestoonMast(world, { x, z, h: 5.8 + R(50 + masts.length) * 0.5 }));
@@ -8290,12 +8290,7 @@ function dressSquare({ room, cell, pos, batcher, chunk, colliders, addCollider, 
   for (let i = 0; i < 4; i++) {
     const a = masts[i]; const b = masts[(i + 1) % 4];
     if (!a || !b) continue;
-    sbFestoonLine(world, a, b, { sag: 0.035, every: 0.85, from: 0.12 + 0.05 * i, seed: i + Math.floor(R(60) * 5) });
-  }
-  // And across, from corner to corner, where all four stand.
-  if (masts.every(Boolean) && R(61) < 0.6) {
-    sbFestoonLine(world, masts[0], masts[2], { sag: 0.025, every: 0.9, from: 0.18, seed: 2 });
-    sbFestoonLine(world, masts[1], masts[3], { sag: 0.025, every: 0.9, from: 0.2, seed: 4 });
+    sbBunting(world, a, b, { sag: 0.03, seed: i + Math.floor(R(60) * 6) });
   }
   void sides;
   flushToBatcher(world, batcher, chunk);
@@ -8716,7 +8711,7 @@ function buildLanes({ batcher, instances, layout, world, rooms, frontage, lifts,
     // festoon) that light one by one as the evening comes on.
     for (const [da, db] of [[0, 2], [1, 3]]) {
       const h = hash3(x, z, level, 193);
-      if (built[da] && built[db] && h > 0.4 && h < 0.68 && sbRows && footedHere(cell)) {
+      if (built[da] && built[db] && h > 0.4 && h < 0.51 && sbRows && footedHere(cell)) {
         if (festoonAcross({ batcher, chunk, pos, rows: [built[da], built[db]], seed: hash3(x, z, level, 195) })) tally.festoons = (tally.festoons || 0) + 1;
         continue;
       }
@@ -11032,18 +11027,16 @@ function buildHall({ hall, layout, batcher, chunkOf, addCollider, addPlatform, d
       lights.push({ x: px, y: cy - 0.3, z: pz, color: 0xffb060, intensity: 16, radius: 18, flicker: true });
     }
   }
-  // Strings of glass lanterns from column to column (storybook props.js
-  // `festoon`), slung at the columns' band, which light as the evening comes on.
+  // Bunting round the four columns nearest the middle, at their band: the
+  // fighting ground marked out, and nothing more (sbmidgaard.js `sbBunting`).
   {
     const world = sbWorldAt(y);
     world.geo.lean = true;
     const at = (x, z) => [x * CELL, y + HALL_BAND, z * CELL];
-    let k = 0;
-    for (let x = cx0 + 1; x <= cx1 - 1; x += 2) {
-      for (let z = cz0 + 1; z <= cz1 - 1; z += 2) {
-        if (x + 2 <= cx1 - 1) sbFestoonLine(world, at(x, z), at(x + 2, z), { sag: 0.04, every: 1.1, from: 0.15, seed: k++ });
-        if (z + 2 <= cz1 - 1) sbFestoonLine(world, at(x, z), at(x, z + 2), { sag: 0.04, every: 1.1, from: 0.2, seed: k++ });
-      }
+    const mx = cx0 + 2 * Math.floor((cx1 - cx0) / 4) - 1; const mz = cz0 + 2 * Math.floor((cz1 - cz0) / 4) - 1;
+    if (mx > cx0 && mz > cz0 && mx + 2 < cx1 && mz + 2 < cz1) {
+      const ring = [at(mx, mz), at(mx + 2, mz), at(mx + 2, mz + 2), at(mx, mz + 2)];
+      for (let i = 0; i < 4; i++) sbBunting(world, ring[i], ring[(i + 1) % 4], { sag: 0.035, every: 0.7, seed: i * 2 });
     }
     // Benches for those who watch, under the torches on the pilasters, and the arena's notice board by the way in.
     for (let d = 0; d < 4; d++) {
